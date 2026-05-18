@@ -59,7 +59,7 @@ const onDateChange = (event: any, selectedDate?: Date) => {
         const formattedDate = `${year}-${month}-${day}`;
 
         if (showPicker.mode === 'start') {
-            // 🛑 VALIDACIÓN: Estreno no puede ser posterior a clausura
+            // VALIDACIÓN: Estreno no puede ser posterior a clausura
             if (formData.end_date && formattedDate > formData.end_date) {
                 Alert.alert(
                     "Error de Cronología",
@@ -71,7 +71,7 @@ const onDateChange = (event: any, selectedDate?: Date) => {
             }
             setFormData({ ...formData, start_date: formattedDate });
         } else {
-            // 🛑 VALIDACIÓN: Clausura no puede ser anterior al estreno
+            // VALIDACIÓN: Clausura no puede ser anterior al estreno
             if (formattedDate < formData.start_date) {
                 Alert.alert(
                     "Error de Cronología",
@@ -82,7 +82,7 @@ const onDateChange = (event: any, selectedDate?: Date) => {
                 return;
             }
 
-            // 🚀 LÓGICA DE ESTADO (Solo si la cronología es válida)
+            // LÓGICA DE ESTADO (Solo si la cronología es válida)
             const hoy = new Date();
             hoy.setHours(0, 0, 0, 0);
             
@@ -203,7 +203,7 @@ const handleGuardar = async () => {
         }
 
         setIsSaving(true);
-        // ✅ 3. LLAMADA SIN ARGUMENTOS: El hook ya tiene el estado interno
+        // 3. LLAMADA SIN ARGUMENTOS: El hook ya tiene el estado interno
         const resultado = await guardarProyectoEnBaseDeDatos();
         setIsSaving(false);
 
@@ -250,7 +250,6 @@ const handleGuardar = async () => {
                                 color="#fff" 
                             />
                             <Text style={styles.uploadBtnText}>
-                                {/* Cambiamos el mensaje para incluir Word */}
                                 {formData.script_url ? formData.script_url : "Subir libreto (PDF, Word)"}
                             </Text>
                         </TouchableOpacity>
@@ -360,7 +359,7 @@ const handleGuardar = async () => {
                         mode="date"
                         display="spinner"
                         onChange={onDateChange}
-                        textColor={dynamicText} // Solo para iOS
+                        textColor={dynamicText}
                     />
                 )}
                     {/* Días de Función */}
@@ -407,11 +406,11 @@ const handleGuardar = async () => {
 
                 {/* ACCIONES DE PRODUCCIÓN */}
                 <View style={styles.buttonContainer}>
-                    {/* Botón Principal */}
+                    {/* Botón Principal Corregido */}
                     <TouchableOpacity 
                         style={[styles.primaryBtn, { backgroundColor: formData.theme_color }]} 
                         onPress={async () => {
-                            // 1. VALIDACIONES PREVIAS (Sin encender el cargando aún)
+                            // 1. VALIDACIONES PREVIAS
                             if (!formData.title.trim()) {
                                 return Alert.alert("Faltan datos", "El nombre es obligatorio.");
                             }
@@ -430,7 +429,7 @@ const handleGuardar = async () => {
                                 );
                             }
 
-                            // 2. INICIO DE PROCESO (Ahora sí encendemos el Overlay)
+                            // 2. INICIO DE PROCESO (Encendemos el Overlay)
                             setIsSaving(true); 
 
                             const hoy = new Date();
@@ -439,10 +438,8 @@ const handleGuardar = async () => {
                             const fechaClausura = new Date(formData.end_date + 'T00:00:00'); 
                             const estadoReal = fechaClausura < hoy ? 'Inactivo' : 'Activo';
 
-                            const proyectoAEnviar = {
-                                ...formData,
-                                status: estadoReal
-                            };
+                            // Actualizamos el estado local por si acaso antes de enviar
+                            setFormData(prev => ({ ...prev, status: estadoReal }));
 
                             // 3. LLAMADA A BASE DE DATOS
                             const resultado = await guardarProyectoEnBaseDeDatos();
@@ -453,12 +450,12 @@ const handleGuardar = async () => {
                             if (resultado.success) {
                                 setIsSuccess(true); 
 
-                                const mensajeAlert = estadoReal == 'Inactivo' 
-                                    ? "El proyecto se creó como INACTIVO debido a la fecha de clausura." 
-                                    : "¡Proyecto creado exitosamente!";
+                                const mensajeAlert = estadoReal === 'Inactivo' 
+                                    ? "El proyecto se guardó como INACTIVO debido a la fecha de clausura." 
+                                    : formData.id ? "Los cambios se guardaron correctamente." : "¡Proyecto creado exitosamente!";
                                     
                                 Alert.alert(
-                                    "¡Arriba el telón!", 
+                                    formData.id ? "¡Producción Actualizada!" : "¡Arriba el telón!", 
                                     mensajeAlert,
                                     [
                                         { 
@@ -473,12 +470,11 @@ const handleGuardar = async () => {
                             }
                         }}
                     >
-                <TouchableOpacity onPress={guardarProyectoEnBaseDeDatos}>
-                <Text>
-                    {formData.id ? "GUARDAR CAMBIOS" : "LANZAR PROYECTO"}
-                </Text>
-                </TouchableOpacity>
+                        <Text style={{ color: '#fff', fontWeight: 'bold', textAlign: 'center' }}>
+                            {formData.id ? "GUARDAR CAMBIOS" : "LANZAR PROYECTO"}
+                        </Text>
                     </TouchableOpacity>
+
                     {/* Botón de Reinicio / Cancelar */}
                     <TouchableOpacity 
                         style={[styles.secondaryBtn, { 

@@ -61,15 +61,15 @@ export default function LibraryScreen() {
     }, [searchQuery, scripts]);
 
     // Abre el visor sin salir de la app
-const abrirVisorInterno = async (scriptPath: string, title: string) => {
-    try {
-        setLoading(true);
-        setCurrentProjectTitle(title);
+    const abrirVisorInterno = async (scriptPath: string, title: string) => {
+        try {
+            setLoading(true);
+            setCurrentProjectTitle(title);
 
         // 1. Creamos una URL firmada con disposición "inline" para evitar la descarga automática
         const { data, error } = await supabase.storage
             .from('project_scripts')
-            .createSignedUrl(scriptPath, 3600); // URL válida por 1 hora
+            .createSignedUrl(scriptPath, 3600);
 
         if (error) throw error;
 
@@ -80,7 +80,7 @@ const abrirVisorInterno = async (scriptPath: string, title: string) => {
             finalUrl = `https://docs.google.com/viewer?embedded=true&url=${encodeURIComponent(data.signedUrl)}`;
         }
 
-        // 2. Truco para Android: Google Docs Viewer es necesario para renderizar PDFs en WebView
+        // 2. Android: Google Docs Viewer es necesario para renderizar PDFs en WebView
         if (Platform.OS === 'android' && scriptPath.toLowerCase().endsWith('.pdf')) {
             finalUrl = `https://docs.google.com/viewer?embedded=true&url=${encodeURIComponent(data.signedUrl)}`;
         }
@@ -159,7 +159,7 @@ const abrirVisorInterno = async (scriptPath: string, title: string) => {
                 ListEmptyComponent={<Text style={styles.emptyText}>No hay libretos activos.</Text>}
             />
 
-            {/* 🎭 MODAL DEL LECTOR INTERNO */}
+            {/* MODAL DEL LECTOR INTERNO */}
             <Modal visible={!!viewerUrl} animationType="slide" presentationStyle="fullScreen">
                 <View style={{ flex: 1, backgroundColor: isDark ? '#121212' : '#fff' }}>
                     <View style={[styles.viewerHeader, { borderBottomColor: isDark ? '#333' : '#eee' }]}>
@@ -174,7 +174,7 @@ const abrirVisorInterno = async (scriptPath: string, title: string) => {
                             <Text style={styles.viewerSubtitle}>Modo Lectura</Text>
                         </View>
 
-                        {/* Espacio para futuros botones como "Ensayo Guiado" */}
+                        {/* Espacio para futuros botones: "Ensayo Guiado" */}
                         <TouchableOpacity style={styles.toolBtn}>
                              <Ionicons name="mic-outline" size={24} color="#dc2626" />
                         </TouchableOpacity>
@@ -215,7 +215,6 @@ const styles = StyleSheet.create({
     title: { fontSize: 17, fontWeight: 'bold' },
     subtitle: { fontSize: 13, color: '#888', marginTop: 2 },
     downloadBtn: { padding: 8 },
-    // Estilos del Lector
     viewerHeader: { 
         flexDirection: 'row', 
         alignItems: 'center', 

@@ -100,7 +100,6 @@ export default function PerfilScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: dynamicBg }]}>
-      {/* Eliminamos el doble padding/height y dejamos solo uno limpio */}
       <View style={{ height: insets.top + 10 }} />
       
       <ScrollView 
@@ -127,7 +126,7 @@ export default function PerfilScreen() {
         onClose={() => setEditModalVisible(false)} 
         currentData={userData}
         theme={theme}
-        onSave={handleUpdateProfile} // Necesitas agregar esta prop a tu modal
+        onSave={handleUpdateProfile} 
       />
     </View>
   );
