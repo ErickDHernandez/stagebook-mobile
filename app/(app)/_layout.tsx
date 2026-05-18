@@ -22,7 +22,6 @@ function TabNavigator({ avatarUrl }: { avatarUrl: string | null }) {
   const isDark = scheme === 'dark';
 
   if (Platform.OS === 'android') {
-  // Solo cambiamos el estilo de los botones (blancos)
   NavigationBar.setButtonStyleAsync('light');
 }
 

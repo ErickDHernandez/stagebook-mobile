@@ -122,11 +122,41 @@ export const useProjectForm = (initialProjectId?: string) => {
                 if (formData.personajes.length > 0) {
                     const personajesParaInsertar = formData.personajes.map((p: any) => ({
                         project_id: projectId,
-                        character_name: p.character_name,
+                        character_name: p.character_name, // ◆ Obligatorio
                         description: p.description || '',
-                        assigned_profile_id: p.assigned_profile_id || null,
+                        image_ref_url: p.image_ref_url || '',
+                        video_ref_url: p.video_ref_url || '',
+                        assigned_profile_id: p.assigned_profile_id || null, // ♢ Opcional en DB
+                        invitation_status: p.assigned_profile_id ? 'Pendiente' : null // O el estado inicial que manejes
                     }));
-                    await supabase.from('project_characters').insert(personajesParaInsertar);
+                    
+                    const {error:charError} = await supabase.from('project_characters').insert(personajesParaInsertar);
+                    if (charError) throw charError
+                }
+            }
+
+            // 4.5 🆕 Crear Invitaciones en 'project_invitations' para los personajes asignados
+            if (projectId && formData.personajes.length > 0) {
+                // Filtramos solo los personajes que tienen un usuario de la BD asignado (assigned_profile_id)
+                const personajesConUsuario = formData.personajes.filter((p: any) => p.assigned_profile_id);
+
+                if (personajesConUsuario.length > 0) {
+                    const invitacionesParaInsertar = personajesConUsuario.map((p: any) => ({
+                        project_id: projectId, // ◆ Obligatorio
+                        sender_id: user.id,    // ◆ Obligatorio (El creador/director del proyecto que está logueado)
+                        receiver_id: p.assigned_profile_id, // ◆ Obligatorio (El ID del actor asignado)
+                        role: 'Actor',         // ◆ Obligatorio
+                        status: 'pending',   // ♢ Opcional (pero recomendado según tu esquema)
+                        // Guardamos metadatos adicionales del personaje en el campo jsonb si lo requieres
+                        character_data: { 
+                            character_name: p.character_name,
+                            description: p.description || '' 
+                        } 
+                    }));
+
+                    // Insertamos en la tabla exacta de tu captura
+                    const { error: inviteError } = await supabase.from('project_invitations').insert(invitacionesParaInsertar);
+                    if (inviteError) throw inviteError;
                 }
             }
 

@@ -58,7 +58,7 @@ const generarMarcasCalendario = (proyectos: any[]) => {
                         marked: true,
                         dotColor: proyecto.theme_color,
                         selected: true,
-                        selectedColor: proyecto.theme_color + '30', // Fondo suave para el rango
+                        selectedColor: proyecto.theme_color + '30',
                     };
                 }
             }

@@ -28,7 +28,6 @@ import {
 } from "react-native-heroicons/outline";
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-
 export default function ActiveSummaryScreen() {
   const [eventosProximos, setEventosProximos] = useState<EventoCalculado[]>([]);
   const navigation = useNavigation<any>();
@@ -37,15 +36,14 @@ export default function ActiveSummaryScreen() {
   const scheme = useColorScheme();
   const isDark = scheme === 'dark';
 
-  //Modal
+  // Modal
   const [selectedProject, setSelectedProject] = useState<any>(null);
   const [isModalVisible, setIsModalVisible] = useState(false);
-
   const [proyectosPlegados, setProyectosPlegados] = useState(true);
 
-  const [loading, setLoading] = useState (true);
-  const [refreshing, setRefreshing] = useState (false);
-  //Compañias Veremos si lo ponemos en esta pantalla
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  
   const [companies, setCompanies] = useState<Company[]>([]);
   const [notifications, setNotifications] = useState<CompanyNotification[]>([]);
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
@@ -57,88 +55,147 @@ export default function ActiveSummaryScreen() {
     setSelectedProject(project);
     setIsModalVisible(true);
   };
+  
   const toggleProyectos = () => {
     setProyectosPlegados(!proyectosPlegados);
   };
-const fetchData = async () => {
-  try {
-    setLoading(true);
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return;
 
-    // 1. Ejecutar consultas en paralelo para mejorar la velocidad
-    const [invsResult, charsResult] = await Promise.all([
-      // Buscar invitaciones de staff aceptadas
-      supabase
-        .from('project_invitations')
-        .select('project_id, role')
-        .eq('receiver_id', user.id)
-        .eq('status', 'accepted'),
-      // Buscar personajes asignados (actores)
-      supabase
-        .from('project_characters')
-        .select('project_id, character_name')
-        .eq('assigned_profile_id', user.id)
-    ]);
+  // 🎬 LÓGICA DE EVENTOS (SEMANA ACTUAL Y PRÓXIMA)
+  const calcularProximosEventos = useCallback((proyectos: any[]) => {
+    const hoy = new Date();
+    hoy.setHours(0, 0, 0, 0);
+    
+    const horizonteMaximo = new Date(hoy);
+    horizonteMaximo.setDate(hoy.getDate() + 14);
+    
+    const dicDias: { [key: string]: number } = { 
+      'Dom': 0, 'Lun': 1, 'Mar': 2, 'Mié': 3, 'Jue': 4, 'Vie': 5, 'Sáb': 6 
+    };
 
-    // 2. Extraer IDs para filtrar los proyectos
-    const idsInvitaciones = invsResult.data?.map(i => i.project_id) || [];
-    const idsPersonajes = charsResult.data?.map(d => d.project_id) || [];
-    const todosMisIds = [...new Set([...idsInvitaciones, ...idsPersonajes])];
+    let listaEventos: any[] = [];
 
-    // 3. Consultar los proyectos donde soy dueño o participante
-    let query = supabase
-      .from('projects')
-      .select('*, project_characters(id)')
-      .eq('status', 'Activo');
+    // ⚡ FILTRO CRUCIAL: Solo calculamos eventos para proyectos que sigan realmente 'Activos'
+    proyectos.filter(p => p.status === 'Activo').forEach(proyecto => {
+      if (!proyecto.start_date || !proyecto.end_date || !proyecto.dias_funcion) return;
 
-    if (todosMisIds.length > 0) {
-      query = query.or(`founder_id.eq.${user.id},id.in.(${todosMisIds.join(',')})`);
-    } else {
-      query = query.eq('founder_id', user.id);
-    }
+      const inicio = new Date(proyecto.start_date + 'T00:00:00');
+      const fin = new Date(proyecto.end_date + 'T00:00:00');
+      const diasPermitidos = proyecto.dias_funcion.map((d: string) => dicDias[d]);
 
-    const { data: projectsData, error } = await query.order('created_at', { ascending: false });
-
-    if (error) throw error;
-
-    if (projectsData) {
-      // 4. Transformar los datos para incluir el Rol y estado de Actor
-      const transformed = projectsData.map(p => {
-        const character = charsResult.data?.find(c => c.project_id === p.id);
-        const invitation = invsResult.data?.find(i => i.project_id === p.id);
+      for (let d = new Date(hoy); d <= fin && d <= horizonteMaximo; d.setDate(d.getDate() + 1)) {
+        if (d < inicio) continue; 
         
-        // Determinamos el rol: Actor > Staff > Director
-        let userRole = 'Director / Fundador';
-        if (character) userRole = character.character_name;
-        else if (invitation) userRole = invitation.role;
+        if (diasPermitidos.includes(d.getDay())) {
+          const fechaEvento = new Date(d);
+          
+          const diffTime = fechaEvento.getTime() - hoy.getTime();
+          const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+          const countdownText = diffDays === 0 ? "HOY" : `Faltan ${diffDays} días`;
 
-        return {
-          ...p,
-          charactersCount: p.project_characters?.length || 0,
-          myRole: userRole,
-          isActor: !!character, // Si tiene un personaje, es actor
-          theme_color: p.theme_color || '#7C3AED'
-        };
-      });
+          listaEventos.push({
+            id: `${proyecto.id}-${fechaEvento.getTime()}`,
+            projectTitle: proyecto.title,
+            type: "Función", // Lógica futura lista: Azul para función, Amarillo para ensayo, Verde para evento.
+            dateDisplay: fechaEvento.toLocaleDateString('es-ES', { 
+              weekday: 'long', day: 'numeric', month: 'long' 
+            }),
+            countdown: countdownText,
+            color: proyecto.theme_color,
+            rawDate: fechaEvento.getTime()
+          });
+        }
+      }
+    });
 
-      setProjects(transformed);
+    listaEventos.sort((a, b) => a.rawDate - b.rawDate);
+    setEventosProximos(listaEventos);
+  }, []);
+
+  // ⚡ CONSULTA Y VERIFICACIÓN RPC
+  const fetchData = async () => {
+    try {
+      setLoading(true);
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) return;
+
+      // 🔄 LLAMADA RPC FANTASMA: Desactiva en Supabase los proyectos cuya end_date ya pasó
+      const { error: rpcError } = await supabase.rpc('desactivar_proyectos_vencidos');
+      if (rpcError) {
+        console.error("Error al ejecutar el rpc de desactivación:", rpcError);
+      }
+
+      // 1. Consultas de vinculación en paralelo
+      const [invsResult, charsResult] = await Promise.all([
+        supabase
+          .from('project_invitations')
+          .select('project_id, role')
+          .eq('receiver_id', user.id)
+          .eq('status', 'accepted'),
+        supabase
+          .from('project_characters')
+          .select('project_id, character_name')
+          .eq('assigned_profile_id', user.id)
+      ]);
+
+      const idsInvitaciones = invsResult.data?.map(i => i.project_id) || [];
+      const idsPersonajes = charsResult.data?.map(d => d.project_id) || [];
+      const todosMisIds = [...new Set([...idsInvitaciones, ...idsPersonajes])];
+
+      // 2. Traer los proyectos sin forzar el 'Activo' en el query para no romper relaciones de golpe
+      let query = supabase
+        .from('projects')
+        .select('*, project_characters(id)');
+
+      if (todosMisIds.length > 0) {
+        query = query.or(`founder_id.eq.${user.id},id.in.(${todosMisIds.join(',')})`);
+      } else {
+        query = query.eq('founder_id', user.id);
+      }
+
+      const { data: projectsData, error } = await query.order('created_at', { ascending: false });
+
+      if (error) throw error;
+
+      if (projectsData) {
+        // 3. Transformar e inyectar roles
+        const transformed = projectsData.map(p => {
+          const character = charsResult.data?.find(c => c.project_id === p.id);
+          const invitation = invsResult.data?.find(i => i.project_id === p.id);
+          
+          let userRole = 'Director / Fundador';
+          if (character) userRole = character.character_name;
+          else if (invitation) userRole = invitation.role;
+
+          return {
+            ...p,
+            charactersCount: p.project_characters?.length || 0,
+            myRole: userRole,
+            isActor: !!character,
+            theme_color: p.theme_color || '#7C3AED'
+          };
+        });
+
+        // 4. Filtrado en caliente: Al carrusel de la UI solo van los que siguen 'Activos'
+        const proyectosActivos = transformed.filter(p => p.status === 'Activo');
+        setProjects(proyectosActivos);
+
+        // 5. Calcular eventos basándonos en la lista limpia
+        calcularProximosEventos(transformed);
+      }
+    } catch (e) {
+      console.error("Error en fetchData:", e);
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
     }
-  } catch (e) {
-    console.error("Error en fetchData:", e);
-  } finally {
-    setLoading(false);
-    setRefreshing(false);
-  }
-};
+  };
 
-// función para reffresh con pull
-const onRefresh = useCallback(() => {
-  setRefreshing(true);
-  fetchData();
-}, []);
+  const onRefresh = useCallback(() => {
+    setRefreshing(true);
+    fetchData();
+  }, []);
 
-useEffect(() => {
+  useEffect(() => {
     fetchData();
   }, []);
 
@@ -165,67 +222,10 @@ useEffect(() => {
     opacity: animation,
   };
 
-const calcularProximosEventos = useCallback((proyectos: any[]) => {
-  const hoy = new Date();
-  hoy.setHours(0, 0, 0, 0);
-  
-  const horizonteMaximo = new Date(hoy);
-  horizonteMaximo.setDate(hoy.getDate() + 14);
-  
-  const dicDias: { [key: string]: number } = { 
-    'Dom': 0, 'Lun': 1, 'Mar': 2, 'Mié': 3, 'Jue': 4, 'Vie': 5, 'Sáb': 6 
-  };
-
-  let listaEventos: any[] = [];
-
-  proyectos.forEach(proyecto => {
-    const inicio = new Date(proyecto.start_date + 'T00:00:00');
-    const fin = new Date(proyecto.end_date + 'T00:00:00');
-    const diasPermitidos = proyecto.dias_funcion.map((d: string) => dicDias[d]);
-
-    for (let d = new Date(hoy); d <= fin && d <= horizonteMaximo; d.setDate(d.getDate() + 1)) {
-      if (d < inicio) continue; 
-      
-      if (diasPermitidos.includes(d.getDay())) {
-        const fechaEvento = new Date(d);
-        
-        // --- LÓGICA DE DÍAS RESTANTES ---
-        const diffTime = fechaEvento.getTime() - hoy.getTime();
-        const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-        const countdownText = diffDays === 0 ? "HOY" : `Faltan ${diffDays} días`;
-
-        listaEventos.push({
-          id: `${proyecto.id}-${fechaEvento.getTime()}`,
-          projectTitle: proyecto.title,
-          type: "Función", // Por ahora estático, listo para lógica futura
-          dateDisplay: fechaEvento.toLocaleDateString('es-ES', { 
-            weekday: 'long', day: 'numeric', month: 'long' 
-          }),
-          countdown: countdownText,
-          color: proyecto.theme_color,
-          rawDate: fechaEvento.getTime()
-        });
-      }
-    }
-  });
-
-  listaEventos.sort((a, b) => a.rawDate - b.rawDate);
-  setEventosProximos(listaEventos);
-}, []);
-
-  // Actualiza el useEffect que trae los proyectos para llamar a esta función
-  useEffect(() => {
-    if (projects.length > 0) {
-      calcularProximosEventos(projects);
-    }
-  }, [projects, calcularProximosEventos]);
-
   const dynamicBg = isDark ? '#121212' : '#dedede';
   const dynamicText = isDark ? '#ded1b8' : '#18181b';
   const titles = isDark ? '#cc00ff' : '#9c0000';
   const typewriter = isDark ? '#ded1b8' : '#776837';
-
-
 
   return (
     <View style={{ flex: 1, backgroundColor: dynamicBg }}>
@@ -236,187 +236,129 @@ const calcularProximosEventos = useCallback((proyectos: any[]) => {
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#dc2626" />
         }
       >
-        
         <View style={styles.headerContainer}>
-          <Typewriter 
-            text="RESUMEN DE ACTIVIDAD" 
-            speed={80} 
-            style={[styles.headerTitle, { color: typewriter }]}
-          />
+          <Typewriter text="RESUMEN DE ACTIVIDAD" speed={80} style={[styles.headerTitle, { color: typewriter }]} />
         </View>
 
+        {/* SECCIÓN PROYECTOS EN CURSO */}
+        <View style={styles.sectionDivider}>
+          <TouchableOpacity 
+            activeOpacity={0.7} 
+            onPress={toggleProyectos}
+            style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 5 }}
+          >
+            <MyText style={[styles.sectionTitleGreen, { marginBottom: 0, color: titles }]}>
+              🟢 Proyectos en Curso ({projects.length})
+            </MyText>
+            <Ionicons name={proyectosPlegados ? "chevron-down" : "chevron-up"} size={22} color={titles} />
+          </TouchableOpacity>
 
-      <View style={styles.sectionDivider}>
-      <TouchableOpacity 
-        activeOpacity={0.7} 
-        onPress={toggleProyectos}
-        style={{ 
-          flexDirection: 'row', 
-          justifyContent: 'space-between', 
-          alignItems: 'center',
-          paddingVertical: 5 
-        }}
-      >
-
-        <MyText style={[styles.sectionTitleGreen, { marginBottom: 0, color: titles }]}>
-          🟢 Proyectos en Curso ({projects.length})
-        </MyText>
-
-<Ionicons 
-      name={proyectosPlegados ? "chevron-down" : "chevron-up"} 
-      size={22} 
-      color={titles}
-    />
-  </TouchableOpacity>
-
-  {/* Contenido Colapsable */}
-  {!proyectosPlegados && (
-    <View>
-      {projects.map((item) => (
-        <TouchableOpacity 
-          key={item.id} 
-          activeOpacity={0.8}
-          onPress={() => handleProjectPress(item)} 
-          style={[
-            styles.projectCard, 
-            { 
-              backgroundColor: isDark ? '#1e1e1e' : '#FFFFFF', 
-              borderLeftColor: item.theme_color || '#7C3AED',
-              padding:0,
-              borderLeftWidth: 6,
-              marginBottom: 12
-            }
-          ]}
-        >
-          <View style={{ padding: 16, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.cardTitle, { color: isDark ? '#ded1b8' : '#18181b', fontSize: 18 }]}>
-                {item.title}
-              </Text>
-              <View style={[styles.roleBadgeSmall, { backgroundColor: (item.theme_color || '#7C3AED') + '20' }]}>
-                <Text style={[styles.roleBadgeTextSmall, { color: item.theme_color || '#7C3AED' }]}>
-                  {item.myRole}
-                </Text>
-              </View>
+          {!proyectosPlegados && (
+            <View>
+              {projects.map((item) => (
+                <TouchableOpacity 
+                  key={item.id} 
+                  activeOpacity={0.8}
+                  onPress={() => handleProjectPress(item)} 
+                  style={[
+                    styles.projectCard, 
+                    { 
+                      backgroundColor: isDark ? '#1e1e1e' : '#FFFFFF', 
+                      borderLeftColor: item.theme_color || '#7C3AED',
+                      padding: 0,
+                      borderLeftWidth: 6,
+                      marginBottom: 12
+                    }
+                  ]}
+                >
+                  <View style={{ padding: 16, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.cardTitle, { color: isDark ? '#ded1b8' : '#18181b', fontSize: 18 }]}>
+                        {item.title}
+                      </Text>
+                      <View style={[styles.roleBadgeSmall, { backgroundColor: (item.theme_color || '#7C3AED') + '20' }]}>
+                        <Text style={[styles.roleBadgeTextSmall, { color: item.theme_color || '#7C3AED' }]}>
+                          {item.myRole}
+                        </Text>
+                      </View>
+                    </View>
+                    <MaterialCommunityIcons name="chevron-right" size={20} color={isDark ? "#52525b" : "#a1a1aa"} />
+                  </View>
+                </TouchableOpacity>
+              ))}
             </View>
-            <MaterialCommunityIcons 
-              name="chevron-right" 
-              size={20} 
-              color={isDark ? "#52525b" : "#a1a1aa"} 
-            />
-          </View>
-        </TouchableOpacity>
-      ))}
-    </View>
-  )}
-</View>
-      <ProjectDetailModal 
-        visible={isModalVisible}
-        project={selectedProject}
-        onClose={() => setIsModalVisible(false)}
-        isDark={isDark}
-      />
+          )}
+        </View>
 
-        {/* EVENTOS */}
+        <ProjectDetailModal visible={isModalVisible} project={selectedProject} onClose={() => setIsModalVisible(false)} isDark={isDark} />
+
+        {/* SECCIÓN PRÓXIMOS EVENTOS */}
         <View style={styles.eventSection}>
           <Text style={[styles.sectionTitleNormal, { color: titles }]}>
             🎬 Próximos Eventos
           </Text>
 
-      {eventosProximos.length > 0 ? (
-          eventosProximos.map((event) => (
-            <View key={event.id} style={[styles.eventCard, { backgroundColor: isDark ? "#1e1e1e" : "#f4f4f5" }]}>
-              {/* Barra de color lateral */}
-              <View style={[styles.eventColorBar, { backgroundColor: event.color }]} />
-              
-              {/* Contenedor de información para evitar que se fusione con la barra */}
-            <View style={styles.eventInfo}>
-              <View style={styles.eventHeaderRow}>
-                <Text style={[styles.eventProject, { color: isDark ? "#fff" : "#18181b" }]} numberOfLines={1}>
-                  {event.projectTitle}
-                </Text>
-
-                  <View style={[styles.typeBadge, { backgroundColor: event.type === 'Función' ? '#2563eb' : '#16a34a' }]}>
-                    <Text style={styles.typeBadgeText}>{event.type}</Text>
+          {eventosProximos.length > 0 ? (
+            eventosProximos.map((event) => (
+              <View key={event.id} style={[styles.eventCard, { backgroundColor: isDark ? "#1e1e1e" : "#f4f4f5" }]}>
+                <View style={[styles.eventColorBar, { backgroundColor: event.color }]} />
+                <View style={styles.eventInfo}>
+                  <View style={styles.eventHeaderRow}>
+                    <Text style={[styles.eventProject, { color: isDark ? "#fff" : "#18181b" }]} numberOfLines={1}>
+                      {event.projectTitle}
+                    </Text>
+                    <View style={[styles.typeBadge, { backgroundColor: event.type === 'Función' ? '#2563eb' : '#16a34a' }]}>
+                      <Text style={styles.typeBadgeText}>{event.type}</Text>
+                    </View>
                   </View>
+                      
+                  <Text style={[styles.eventDateText, { color: isDark ? "#a1a1aa" : "#71717a" }]}>
+                    {event.dateDisplay}
+                  </Text>
+                  <Text style={[styles.eventCountdown, { color: event.color }]}>
+                    {event.countdown}
+                  </Text>
                 </View>
-                  
-              <Text style={[styles.eventDateText, { color: isDark ? "#a1a1aa" : "#71717a" }]}>
-                {event.dateDisplay}
-              </Text>
-              
-              <Text style={[styles.eventCountdown, { color: event.color }]}>
-                {event.countdown}
-              </Text>
-            </View>
-          </View>
-          ))
-        ) : (
-          <Text style={styles.emptyText}>No hay funciones programadas próximamente.</Text>
-        )}
-      </View>
+              </View>
+            ))
+          ) : (
+            <Text style={styles.emptyText}>No hay funciones programadas próximamente.</Text>
+          )}
+        </View>
       </ScrollView>
 
-{/* MODAL DE ACCIONES CON BOTONES EXPLÍCITOS */}
-<Modal visible={showActions} transparent animationType="fade">
-  <TouchableWithoutFeedback onPress={toggleMenu}>
-    <View style={styles.modalOverlay}>
-      <View style={[styles.actionsContainer, { bottom: insets.bottom + 90 }]}>
-        
-        {/* OPCIÓN: NUEVO PROYECTO */}
-        <Animated.View style={[styles.actionItem, actionStyle]}>
-          <Text style={styles.actionLabel}>NUEVO PROYECTO</Text>
-          <TouchableOpacity 
-            style={[styles.iconCircle, { backgroundColor: isDark ? '#1e1e1e' : '#fff' }]} 
-            onPress={() => {
-              toggleMenu();
-              // Usamos la ruta directa sin el grupo (app)
-              router.push('/new-project');
-            }}
-          >
-            <QueueListIcon color="#dc2626" size={20} />
-          </TouchableOpacity>
-        </Animated.View>
+      {/* MODAL ACCIONES */}
+      <Modal visible={showActions} transparent animationType="fade">
+        <TouchableWithoutFeedback onPress={toggleMenu}>
+          <View style={styles.modalOverlay}>
+            <View style={[styles.actionsContainer, { bottom: insets.bottom + 90 }]}>
+              <Animated.View style={[styles.actionItem, actionStyle]}>
+                <Text style={styles.actionLabel}>NUEVO PROYECTO</Text>
+                <TouchableOpacity style={[styles.iconCircle, { backgroundColor: isDark ? '#1e1e1e' : '#fff' }]} onPress={() => { toggleMenu(); router.push('/new-project'); }}>
+                  <QueueListIcon color="#dc2626" size={20} />
+                </TouchableOpacity>
+              </Animated.View>
 
-        {/* OPCIÓN: NUEVA COMPAÑÍA */}
-        <Animated.View style={[styles.actionItem, actionStyle]}>
-          <Text style={styles.actionLabel}>NUEVA COMPAÑÍA</Text>
-          <TouchableOpacity 
-            style={[styles.iconCircle, { backgroundColor: isDark ? '#1e1e1e' : '#fff' }]} 
-            onPress={() => {
-              toggleMenu();
-              router.push('/company/new' as any);
-            }}
-          >
-            <BuildingOfficeIcon color="#dc2626" size={20} />
-          </TouchableOpacity>
-        </Animated.View>
+              <Animated.View style={[styles.actionItem, actionStyle]}>
+                <Text style={styles.actionLabel}>NUEVA COMPAÑÍA</Text>
+                <TouchableOpacity style={[styles.iconCircle, { backgroundColor: isDark ? '#1e1e1e' : '#fff' }]} onPress={() => { toggleMenu(); router.push('/company/new' as any); }}>
+                  <BuildingOfficeIcon color="#dc2626" size={20} />
+                </TouchableOpacity>
+              </Animated.View>
 
-        {/* OPCIÓN: NUEVO EVENTO */}
-        <Animated.View style={[styles.actionItem, actionStyle]}>
-          <Text style={styles.actionLabel}>NUEVO EVENTO</Text>
-          <TouchableOpacity 
-            style={[styles.iconCircle, { backgroundColor: isDark ? '#1e1e1e' : '#fff' }]} 
-            onPress={() => {
-              toggleMenu();
-              router.push('/event/new' as any);
-            }}
-          >
-            <CalendarDaysIcon color="#dc2626" size={20} />
-          </TouchableOpacity>
-        </Animated.View>
+              <Animated.View style={[styles.actionItem, actionStyle]}>
+                <Text style={styles.actionLabel}>NUEVO EVENTO</Text>
+                <TouchableOpacity style={[styles.iconCircle, { backgroundColor: isDark ? '#1e1e1e' : '#fff' }]} onPress={() => { toggleMenu(); router.push('/event/new' as any); }}>
+                  <CalendarDaysIcon color="#dc2626" size={20} />
+                </TouchableOpacity>
+              </Animated.View>
+            </View>
+          </View>
+        </TouchableWithoutFeedback>
+      </Modal>
 
-      </View>
-    </View>
-  </TouchableWithoutFeedback>
-</Modal>
-
-      {/* BOTÓN FLOTANTE PRINCIPAL */}
-      <TouchableOpacity 
-        style={[styles.fab, { bottom: insets.bottom + 16 }]} 
-        onPress={toggleMenu}
-        activeOpacity={0.9}
-      >
+      {/* FAB */}
+      <TouchableOpacity style={[styles.fab, { bottom: insets.bottom + 16 }]} onPress={toggleMenu} activeOpacity={0.9}>
         <Animated.View style={{ transform: [{ rotate: animation.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '45deg'] }) }] }}>
           <PlusIcon color="white" />
         </Animated.View>
@@ -424,7 +366,6 @@ const calcularProximosEventos = useCallback((proyectos: any[]) => {
     </View>
   );
 }
-
 
 const styles = StyleSheet.create({
   container: { flex: 1, paddingHorizontal: 20, paddingTop: 24 },
@@ -471,7 +412,6 @@ const styles = StyleSheet.create({
   eventType: { fontSize: 12, fontWeight: 'bold' },
   eventFooter: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   eventDate: { fontSize: 12 },
-  // Estilos del FAB y Modal
   fab: {
     position: 'absolute',
     right: 20,
@@ -520,7 +460,6 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     marginTop: 8,
   },
-
   roleBadgeTextSmall: {
     fontSize: 11,
     fontWeight: '800',
@@ -570,32 +509,32 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginTop: 10,
   },
-eventHeaderRow: {
-  flexDirection: 'row',
-  justifyContent: 'space-between',
-  alignItems: 'flex-start',
-  width: '100%',
-},
-eventDateText: {
-  fontSize: 14,
-  textTransform: 'capitalize',
-  marginBottom: 4,
-},
-eventCountdown: {
-  fontSize: 13,
-  fontWeight: '800',
-  letterSpacing: 0.5,
-},
-typeBadge: {
-  paddingHorizontal: 8,
-  paddingVertical: 3,
-  borderRadius: 6,
-  marginLeft: 10,
-},
-typeBadgeText: {
-  color: '#fff',
-  fontSize: 10,
-  fontWeight: '900',
-  textTransform: 'uppercase',
-},
+  eventHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    width: '100%',
+  },
+  eventDateText: {
+    fontSize: 14,
+    textTransform: 'capitalize',
+    marginBottom: 4,
+  },
+  eventCountdown: {
+    fontSize: 13,
+    fontWeight: '800',
+    letterSpacing: 0.5,
+  },
+  typeBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+    marginLeft: 10,
+  },
+  typeBadgeText: {
+    color: '#fff',
+    fontSize: 10,
+    fontWeight: '900',
+    textTransform: 'uppercase',
+  },
 });

@@ -45,7 +45,7 @@ export default function ArchiveScreen() {
         setLoading(false);
     };
 
-    // 🔍 Lógica de filtrado en tiempo real
+    // Lógica de filtrado
     useEffect(() => {
         const filtered = inactiveProjects.filter(project => 
             project.title.toLowerCase().includes(searchQuery.toLowerCase())
@@ -75,7 +75,7 @@ export default function ArchiveScreen() {
             <View style={styles.header}>
                 <Text style={[styles.headerTitle, { color: '#776837' }]}>BAÚL DE RECUERDOS</Text>
                 
-                {/* 🔍 BARRA DE BÚSQUEDA */}
+                {/* BARRA DE BÚSQUEDA */}
                 <View style={[styles.searchContainer, { backgroundColor: isDark ? '#1e1e1e' : '#e4e4e7' }]}>
                     <Ionicons name="search" size={18} color={isDark ? "#ded1b8" : "#71717a"} style={{ marginRight: 10 }} />
                     <TextInput
