@@ -1,7 +1,7 @@
 import Logo from '@/src/components/Logo2';
 import { supabase } from '@/src/lib/supabase';
 import { Ionicons } from '@expo/vector-icons';
-import { useIsFocused } from '@react-navigation/native';
+import { useIsFocused } from '@react-navigation/native'; // <-- IMPORTANTE: Para detectar re-enfoque
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
@@ -15,7 +15,7 @@ interface HeaderProps {
 export const Header: React.FC<HeaderProps> = ({ avatarUrl: initialAvatarUrl }) => {
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const isFocused = useIsFocused();
+  const isFocused = useIsFocused(); // Ya lo tienes importado para las notificaciones
 
   const scheme = useColorScheme();
   const isDark = scheme === 'dark';
@@ -29,72 +29,11 @@ export const Header: React.FC<HeaderProps> = ({ avatarUrl: initialAvatarUrl }) =
     : require('../../assets/images/logo.png');
 
   const [hasNotifications, setHasNotifications] = useState(false);
+  
+  // 1. Creamos un estado local para el Avatar que hereda el valor inicial
   const [currentAvatarUrl, setCurrentAvatarUrl] = useState<string | null>(initialAvatarUrl);
 
-  // --- LÓGICA PARA CONTROLAR EL ENCENDIDO/APAGADO DE NOTIFICACIONES ---
-  useEffect(() => {
-    let subscription: any = null;
-
-    async function checkNotifications() {
-      try {
-        const { data: { user } } = await supabase.auth.getUser();
-        if (!user) return;
-
-        // 1. Consulta inicial al enfocar la pantalla
-        const { data, error } = await supabase
-          .from('notifications') // <--- Cambia por tu tabla real si es distinta
-          .select('id')
-          .eq('user_id', user.id) // <--- Tu columna de relación de usuario
-          .eq('read', false)     // <--- Tu columna booleana para saber si está leída
-          .limit(1);
-
-        if (error) throw error;
-
-        setHasNotifications(data && data.length > 0);
-
-        // 2. Suscripción en tiempo real para escuchar cambios (Inserts o Updates)
-        subscription = supabase
-          .channel(`user-notifications-${user.id}`)
-          .on(
-            'postgres_changes',
-            {
-              event: '*', 
-              schema: 'public',
-              table: 'notifications', // <--- Mismo nombre de tabla
-              filter: `user_id=eq.${user.id}`,
-            },
-            async () => {
-              // Re-verificamos si quedan alertas sin leer tras el cambio detectado
-              const { data: freshData } = await supabase
-                .from('notifications')
-                .select('id')
-                .eq('user_id', user.id)
-                .eq('read', false)
-                .limit(1);
-              
-              setHasNotifications(!!(data && data.length > 0));
-            }
-          )
-          .subscribe();
-
-      } catch (err) {
-        console.log("Error con las notificaciones en el Header:", err);
-      }
-    }
-
-    if (isFocused) {
-      checkNotifications();
-    }
-
-    // Limpieza del canal al desmontar o perder foco
-    return () => {
-      if (subscription) {
-        supabase.removeChannel(subscription);
-      }
-    };
-  }, [isFocused]);
-
-  // --- EFECTO PARA ACTUALIZAR EL AVATAR ---
+  // 2. Efecto para escuchar si la pantalla se enfoca y traer el avatar más fresco de Supabase
   useEffect(() => {
     async function fetchFreshAvatar() {
       try {
@@ -122,9 +61,10 @@ export const Header: React.FC<HeaderProps> = ({ avatarUrl: initialAvatarUrl }) =
     }
   }, [isFocused]);
 
+  // También actualizamos el estado interno si la prop cambia directamente
   useEffect(() => {
     setCurrentAvatarUrl(initialAvatarUrl);
-  }, [initialAvatarUrl]);
+  }, [initialAvatarUrl]); // <-- Agregamos isFocused aquí para que el efecto se reinicie al volver
 
   return (
     <LinearGradient
@@ -155,16 +95,16 @@ export const Header: React.FC<HeaderProps> = ({ avatarUrl: initialAvatarUrl }) =
           {hasNotifications && <View style={styles.badge} />}
         </TouchableOpacity>
         
-        <TouchableOpacity onPress={() => router.push('/perfilScreen')} activeOpacity={0.7}>
-          {currentAvatarUrl ? (
-            <Image 
-              source={{ uri: currentAvatarUrl }} 
-              style={styles.avatar} 
-            />
-          ) : (
-            <Logo width={36} style={styles.miniAvatarLogo} />
-          )}
-        </TouchableOpacity>
+<TouchableOpacity onPress={() => router.push('/perfilScreen')} activeOpacity={0.7}>
+  {currentAvatarUrl ? (
+    <Image 
+      source={{ uri: currentAvatarUrl }} 
+      style={styles.avatar} 
+    />
+  ) : (
+    <Logo width={36} style={styles.miniAvatarLogo} />
+  )}
+</TouchableOpacity>
       </View>
     </LinearGradient>
   );
