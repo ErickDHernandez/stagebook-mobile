@@ -6,16 +6,37 @@
     "orientation": "portrait",
     "icon": "./assets/images/splash.png",
     "scheme": "stagebookmobile",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.yoscompany.stagebook"
+    },
+    
+    "android": {
+      "package": "com.yoscompany.stagebook",
+      "edgeToEdgeEnabled": true,
+      "predictiveBackGestureEnabled": false,
+      "adaptiveIcon": {
+        "backgroundColor": "#E6F4FE",
+        "foregroundImage": "./assets/images/logo.png",
+        "backgroundImage": "./assets/images/android-icon-background.png",
+        "monochromeImage": "./assets/images/android-icon-monochrome.png"
+      }
+    },
+    
     "extra": {
       "supabaseUrl": "...",
       "supabaseAnonKey": "..."
     },
+    
     "androidNavigationBar": {
       "visible": "always",
       "barStyle": "light-content",
       "backgroundColor": "#00000000" 
     },
-    "userInterfaceStyle": "automatic",
+    
     "splash": {
       "image": "./assets/images/logo.png",
       "resizeMode": "contain",
@@ -24,24 +45,12 @@
         "backgroundColor": "#000000"
       }
     },
-    "newArchEnabled": true,
-    "ios": {
-      "supportsTablet": true
-    },
-    "android": {
-      "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
-        "foregroundImage": "./assets/images/logo.png",
-        "backgroundImage": "./assets/images/android-icon-background.png",
-        "monochromeImage": "./assets/images/android-icon-monochrome.png"
-      },
-      "edgeToEdgeEnabled": true,
-      "predictiveBackGestureEnabled": false
-    },
+    
     "web": {
       "output": "static",
       "favicon": "./assets/images/favicon.png"
     },
+    
     "plugins": [
       "expo-router",
       [
@@ -60,6 +69,7 @@
       "expo-web-browser",
       "@react-native-community/datetimepicker"
     ],
+    
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
