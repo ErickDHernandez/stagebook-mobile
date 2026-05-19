@@ -1,0 +1,82 @@
+{
+  "project_info": {
+    "project_number": "559162720045",
+    "project_id": "stagebook-8f9f9",
+    "storage_bucket": "stagebook-8f9f9.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:559162720045:android:ab4aa3fedcee57988b9da4",
+        "android_client_info": {
+          "package_name": "com.stagebook.mobile"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCtMMkrs9vRMxGAFHH6To92cYAJh9jGvB4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "559162720045-6rf0ucv5r09jmjnioo69dlbeh4ioecps.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:559162720045:android:0539b1eeb19802338b9da4",
+        "android_client_info": {
+          "package_name": "com.yoscompany.fisiobarranco"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCtMMkrs9vRMxGAFHH6To92cYAJh9jGvB4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "559162720045-6rf0ucv5r09jmjnioo69dlbeh4ioecps.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:559162720045:android:8c61ddb6c5d27ade8b9da4",
+        "android_client_info": {
+          "package_name": "com.yoscompany.stagebook"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCtMMkrs9vRMxGAFHH6To92cYAJh9jGvB4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "559162720045-6rf0ucv5r09jmjnioo69dlbeh4ioecps.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
