@@ -10,7 +10,7 @@ interface LogoProps {
 export const Logo: React.FC<LogoProps> = ({ width = 100, style, resizeMode }) => {
   return (
     <Image
-      source={require('../../assets/images/Logo.jpg')} 
+      source={require('../../assets/images/Logo-Adaptativo.jpg')} 
       style={[{ width: width, height: width * 0.5 }, style]} 
       resizeMode={resizeMode || style?.resizeMode || "contain"} 
     />

@@ -103,51 +103,56 @@ const generarMarcasCalendario = (proyectos: any[], eventos: any[]) => {
         setMarkedDates(marks);
     };
 
-    const handleDayPress = (day: any) => {
-        const targetDateStr = day.dateString; // "YYYY-MM-DD"
-        let listaDelDia: any[] = [];
+const handleDayPress = (day: any) => {
+    const targetDateStr = day.dateString; // "YYYY-MM-DD"
+    let listaDelDia: any[] = [];
 
-        // 1. Buscar si cae en función automatizada de algún proyecto
-        const dicDias: { [key: string]: number } = { 'Dom': 0, 'Lun': 1, 'Mar': 2, 'Mié': 3, 'Jue': 4, 'Vie': 5, 'Sáb': 6 };
-        const fechaSeleccionada = new Date(targetDateStr + 'T00:00:00');
+    // 1. Buscar si cae en función automatizada de algún proyecto
+    const dicDias: { [key: string]: number } = { 'Dom': 0, 'Lun': 1, 'Mar': 2, 'Mié': 3, 'Jue': 4, 'Vie': 5, 'Sáb': 6 };
+    const fechaSeleccionada = new Date(targetDateStr + 'T00:00:00');
 
-        projects.forEach(p => {
-            const inicio = new Date(p.start_date + 'T00:00:00');
-            const fin = new Date(p.end_date + 'T00:00:00');
-            const diasPermitidos = p.dias_funcion?.map((d: string) => dicDias[d]) || [];
+    projects.forEach(p => {
+        const inicio = new Date(p.start_date + 'T00:00:00');
+        const fin = new Date(p.end_date + 'T00:00:00');
+        const diasPermitidos = p.dias_funcion?.map((d: string) => dicDias[d]) || [];
 
-            if (fechaSeleccionada >= inicio && fechaSeleccionada <= fin && diasPermitidos.includes(fechaSeleccionada.getDay())) {
-                listaDelDia.push({
-                    id: `fun-display-${p.id}`,
-                    title: p.title,
-                    type: 'Función',
-                    timeDisplay: 'Durante el día',
-                    location: 'Teatro asignado',
-                    color: p.theme_color
-                });
-            }
-        });
+        if (fechaSeleccionada >= inicio && fechaSeleccionada <= fin && diasPermitidos.includes(fechaSeleccionada.getDay())) {
+            listaDelDia.push({
+                id: `fun-display-${p.id}`,
+                title: p.title,
+                type: 'Función',
+                timeDisplay: 'Durante el día',
+                location: 'Teatro asignado',
+                color: p.theme_color || '#7C3AED', // 🎨 Borde con color del proyecto
+                badgeColor: '#3b82f6' // 🔵 Azul para Función
+            });
+        }
+    });
 
-        // 2. 🆕 Buscar Ensayos o Eventos específicos de la BD para este día
-        dbEvents.forEach(evt => {
-            const evtDateStr = evt.date_time.split('T')[0];
-            if (evtDateStr === targetDateStr) {
-                const proj = projects.find(p => p.id === evt.project_id);
-                const horaCompleta = new Date(evt.date_time).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+    // 2. Buscar Ensayos o Eventos específicos de la BD para este día
+    dbEvents.forEach(evt => {
+        const evtDateStr = evt.date_time.split('T')[0];
+        if (evtDateStr === targetDateStr) {
+            const proj = projects.find(p => p.id === evt.project_id);
+            const horaCompleta = new Date(evt.date_time).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
 
-                listaDelDia.push({
-                    id: evt.id,
-                    title: evt.title,
-                    type: evt.type === 'ensayo' ? 'Ensayo 📝' : 'Evento 🎉',
-                    timeDisplay: `${horaCompleta} hrs`,
-                    location: evt.location || 'No especificada',
-                    color: proj ? proj.theme_color : '#7C3AED'
-                });
-            }
-        });
+            // 🎨 Color fijo para la etiqueta según el tipo
+            const colorBadgePorTipo = evt.type === 'ensayo' ? '#f97316' : '#22c55e'; // 🟠 Naranja o 🟢 Verde
 
-        setSelectedDayEvents(listaDelDia);
-    };
+            listaDelDia.push({
+                id: evt.id,
+                title: evt.title,
+                type: evt.type === 'ensayo' ? 'Ensayo 📝' : 'Evento 🎉',
+                timeDisplay: `${horaCompleta} hrs`,
+                location: evt.location || 'No especificada',
+                color: proj ? proj.theme_color : '#7C3AED', // 🎨 Borde con color del proyecto
+                badgeColor: colorBadgePorTipo // 🏷️ Color de la etiqueta por tipo
+            });
+        }
+    });
+
+    setSelectedDayEvents(listaDelDia);
+};
 
     const typewriter = isDark ? '#ded1b8' : '#776837';
     const dynamicBg = isDark ? '#121212' : '#dedede';
@@ -195,8 +200,8 @@ const generarMarcasCalendario = (proyectos: any[], eventos: any[]) => {
                             >
                                 <View style={styles.cardHeaderRow}>
                                     <Text style={[styles.eventTitle, { color: isDark ? '#fff' : '#000' }]}>{evt.title}</Text>
-                                    <View style={[styles.typeBadge, { backgroundColor: evt.color + '20' }]}>
-                                        <Text style={[styles.typeBadgeText, { color: evt.color }]}>{evt.type}</Text>
+                                    <View style={[styles.typeBadge, { backgroundColor: evt.badgeColor + '20' }]}>
+                                        <Text style={[styles.typeBadgeText, { color: evt.badgeColor }]}>{evt.type}</Text>
                                     </View>
                                 </View>
                                 <Text style={styles.eventSubtitle}>🕒 {evt.timeDisplay}</Text>

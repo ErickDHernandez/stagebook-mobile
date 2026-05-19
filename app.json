@@ -1,42 +1,42 @@
 {
   "expo": {
-    "name": "stagebookMobile",
-    "slug": "stagebookMobile",
+    "name": "StageBook",
+    "slug": "stagebook",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/splash.png",
     "scheme": "stagebookmobile",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
-    
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.yoscompany.stagebook"
     },
-    
     "android": {
       "package": "com.yoscompany.stagebook",
+      "googleServicesFile": "./google-services.json",
       "edgeToEdgeEnabled": true,
       "predictiveBackGestureEnabled": false,
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
-        "foregroundImage": "./assets/images/logo.png",
+        "foregroundImage": "./assets/images/Logo-Adaptativo.jpg",
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       }
     },
-    
     "extra": {
       "supabaseUrl": "...",
-      "supabaseAnonKey": "..."
+      "supabaseAnonKey": "...",
+      "router": {},
+      "eas": {
+        "projectId": "baae6917-a2c0-48c1-9e3e-713702833825"
+      }
     },
-    
     "androidNavigationBar": {
       "visible": "always",
       "barStyle": "light-content",
-      "backgroundColor": "#00000000" 
+      "backgroundColor": "#00000000"
     },
-    
     "splash": {
       "image": "./assets/images/logo.png",
       "resizeMode": "contain",
@@ -45,14 +45,13 @@
         "backgroundColor": "#000000"
       }
     },
-    
     "web": {
       "output": "static",
       "favicon": "./assets/images/favicon.png"
     },
-    
     "plugins": [
       "expo-router",
+      "expo-notifications",
       [
         "expo-splash-screen",
         {
@@ -69,10 +68,10 @@
       "expo-web-browser",
       "@react-native-community/datetimepicker"
     ],
-    
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
-    }
+    },
+    "owner": "darkarmine"
   }
 }

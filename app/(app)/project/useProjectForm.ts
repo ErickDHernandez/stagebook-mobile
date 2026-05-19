@@ -24,6 +24,32 @@ interface MiembroEquipo {
     role: string;
     assigned_profile_id?: string | null;
 }
+// Función maestra para enviar las alertas en bloque a la API de Expo
+async function enviarNotificacionInvitacionExpo(tokens: string[], tituloObra: string) {
+  if (tokens.length === 0) return;
+  try {
+    const mensajes = tokens.map(token => ({
+      to: token,
+      title: '¡Nueva Invitación a Proyecto! 🎭',
+      body: `Has sido seleccionado para formar parte del elenco de "${tituloObra}". Revisa tus invitaciones.`,
+      sound: 'default',
+      badge: 1,
+    }));
+
+    await fetch('https://exp.host/--/api/v2/push/send', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'Accept-encoding': 'gzip, deflate',
+      },
+      body: JSON.stringify(mensajes),
+    });
+    console.log(`🚀 Notificación de invitación enviada a ${tokens.length} actores.`);
+  } catch (error) {
+    console.error('Error de red al enviar invitación a Expo:', error);
+  }
+}
 
     
 export const useProjectForm = (initialProjectId?: string) => {
@@ -158,6 +184,35 @@ export const useProjectForm = (initialProjectId?: string) => {
                     // Insertamos en la tabla exacta de tu captura
                     const { error: inviteError } = await supabase.from('project_invitations').insert(invitacionesParaInsertar);
                     if (inviteError) throw inviteError;
+                    try {
+                        // Extraemos los IDs únicos de los actores invitados (omitiendo si el director se auto-asignó un papel)
+                        const idsActoresInvitados = personajesConUsuario
+                            .map((p: any) => p.assigned_profile_id)
+                            .filter(id => id !== user.id);
+
+                        if (idsActoresInvitados.length > 0) {
+                            // Consultamos los push_token de esos perfiles específicos
+                            const { data: perfilesActores } = await supabase
+                                .from('profiles')
+                                .select('push_token')
+                                .in('id', idsActoresInvitados);
+
+                            if (perfilesActores) {
+                                // Dejamos solo los tokens válidos y activos
+                                const tokensValidos = perfilesActores
+                                    .map(p => p.push_token)
+                                    .filter(token => token !== null && token !== undefined && token !== '');
+
+                                // Si hay dispositivos listos, ¡lanzamos la alerta a internet!
+                                if (tokensValidos.length > 0) {
+                                    await enviarNotificacionInvitacionExpo(tokensValidos, formData.title);
+                                }
+                            }
+                        }
+                    } catch (pushErr) {
+                        // Evitamos que un problema de red con las alertas interfiera con el éxito del guardado principal
+                        console.error('Error en segundo plano al procesar notificación de invitación:', pushErr);
+                    }
                 }
             }
 

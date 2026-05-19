@@ -153,6 +153,71 @@ export default function ActiveSummaryScreen() {
     setEventosProximos(listaEventos);
   }, []);
 
+  // 1. FUNCIÓN MAESTRA PARA ENVIAR A EXPO (Soporta múltiples tokens en bloque)
+async function enviarNotificacionAExpo(tokens: string[], titulo: string, cuerpo: string) {
+  if (tokens.length === 0) return;
+  try {
+    const mensajes = tokens.map(token => ({
+      to: token,
+      title: titulo,
+      body: cuerpo,
+      sound: 'default',
+      badge: 1
+    }));
+
+    await fetch('https://exp.host/--/api/v2/push/send', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'Accept-encoding': 'gzip, deflate',
+      },
+      body: JSON.stringify(mensajes),
+    });
+    console.log(`🚀 Disparo autónomo enviado con éxito a ${tokens.length} dispositivos.`);
+  } catch (error) {
+    console.error('Error de red al conectar con Expo:', error);
+  }
+}
+
+// 2. FUNCIÓN INTELIGENTE PARA GENERAR EL TEXTO PERSONALIZADO ("hoy", "mañana" y la hora)
+function generarMensajePersonalizado(tipo: 'ensayo' | 'evento', fechaString: string, tituloEvento: string): { titulo: string; cuerpo: string } {
+  const fechaEvento = new Date(fechaString);
+  const hoy = new Date();
+  const mañana = new Date();
+  mañana.setDate(hoy.getDate() + 1);
+
+  // Determinar si es Hoy, Mañana o una fecha posterior
+  let temporalidad = 'el';
+  if (fechaEvento.toDateString() === hoy.toDateString()) {
+    temporalidad = 'hoy';
+  } else if (fechaEvento.toDateString() === mañana.toDateString()) {
+    temporalidad = 'mañana';
+  }
+
+  // Extraer y formatear la hora (Ej: 18:30)
+  const horas = fechaEvento.getHours().toString().padStart(2, '0');
+  const minutos = fechaEvento.getMinutes().toString().padStart(2, '0');
+  const horaFormateada = `${horas}:${minutos}`;
+
+  // Personalizar el título según el tipo
+  const tipoTexto = tipo === 'ensayo' ? 'Ensayo agendado' : 'Nuevo Evento';
+  const titulo = `¡${tipoTexto}! 🎬`;
+
+  // Construir el cuerpo exacto que querías
+  let cuerpo = '';
+  if (temporalidad === 'hoy' || temporalidad === 'mañana') {
+    cuerpo = `Recuerda que tienes ${tipo === 'ensayo' ? 'ensayo' : 'un evento'} ("${tituloEvento}") ${temporalidad} a las ${horaFormateada}.`;
+  } else {
+    // Respaldo por si agendan un evento para la próxima semana
+    const opciones: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short' };
+    const fechaCorta = fechaEvento.toLocaleDateString('es-MX', opciones);
+    cuerpo = `Tienes ${tipo === 'ensayo' ? 'ensayo' : 'un evento'} ("${tituloEvento}") el ${fechaCorta} a las ${horaFormateada}.`;
+  }
+
+  return { titulo, cuerpo };
+}
+
   const fetchData = async () => {
     try {
       setLoading(true);
@@ -282,13 +347,15 @@ export default function ActiveSummaryScreen() {
       setLoading(true);
       const { data: { user } } = await supabase.auth.getUser();
 
+      const fechaISO = new Date(formData.date).toISOString();
+
       const { error } = await supabase
         .from('project_events')
         .insert([{
           project_id: formData.projectId,
           title: formData.title,
           type: createModalType,
-          date_time: new Date(formData.date).toISOString(), // Convertir a formato ISO
+          date_time: fechaISO, // Convertir a formato ISO
           location: formData.location,
           description: formData.description,
           created_by: user?.id
@@ -302,7 +369,53 @@ export default function ActiveSummaryScreen() {
           message: `${createModalType === 'ensayo' ? 'Ensayo agendado' : 'Evento creado'} correctamente.`,
           type: 'success'
         });
-      fetchData(); // Recargar datos
+      fetchData(); // Recargar datos y mandar a llamar las notificaciones
+
+try {
+      // Paso 1: Buscar los IDs de los usuarios en la tabla intermedia REAL: 'production_team'
+      const { data: equipo, error: equipoError } = await supabase
+        .from('production_team') 
+        .select('user_id')
+        .eq('project_id', formData.projectId);
+
+      // Si hay miembros en el equipo de producción
+      if (equipo && equipo.length > 0) {
+        const idsMiembros = equipo
+          .map(m => m.user_id)
+          .filter(id => id !== user?.id); // Quitar el ID del director/creador actual para que no se autonotifique
+
+        if (idsMiembros.length > 0) {
+          // Paso 2: Ir a la tabla 'profiles' a traer los push_token de esos miembros
+          const { data: perfiles } = await supabase
+            .from('profiles')
+            .select('push_token')
+            .in('id', idsMiembros); // Trae todos los perfiles de los involucrados
+
+          if (perfiles) {
+            // Filtramos únicamente los usuarios que tengan un token generado y válido
+            const tokensValidos = perfiles
+              .map(p => p.push_token)
+              .filter(token => token !== null && token !== undefined && token !== '');
+
+            // Paso 3: Lanzar el disparo en la nube de Expo
+            if (tokensValidos.length > 0) {
+              const { titulo, cuerpo } = generarMensajePersonalizado(
+                  createModalType, // 'ensayo' o 'evento'
+                  formData.date,   // La fecha/hora cruda seleccionada en el modal
+                  formData.title   // El nombre del ensayo
+                );
+
+              await enviarNotificacionAExpo(tokensValidos, titulo, cuerpo);
+
+            }
+          }
+        }
+      }
+    } catch (pushErr) {
+      // Catch secundario para que un fallo de red en la notificación no rompa la experiencia de guardado
+      console.error('Error silencioso al procesar el envío push:', pushErr);
+    }
+
     } catch (err: any) {
       console.error(err);
         GlobalAlertRef.show({
@@ -338,31 +451,70 @@ const formatVisualDate = (dateString: string) => {
   };
 
 // 1. Esta función maneja el cambio de fecha de forma unificada
-const onDateChange = (event: any, selectedDate?: Date) => {
-  if (selectedDate) {
-    setFormData({ ...formData, date: selectedDate.toISOString() });
-  }
-};
+// 1. Maneja el cambio de fecha y hora de forma unificada
+// Maneja el cambio de fecha y hora de forma unificada en Android e iOS
+// Maneja el cambio de fecha y hora por separado en Android, y unificado en iOS
+  const onDateChange = (event: any, selectedDate?: Date, tipoPicker?: 'date' | 'time') => {
+    if (event.type === 'dismissed') {
+      setShowWheelPicker(false);
+      return;
+    }
 
-// 2. Esta función decide cómo abrir el picker según el Sistema Operativo
+    if (selectedDate) {
+      if (Platform.OS === 'android') {
+        // Base de fecha: si ya existe una guardada en el formulario la usamos, si no, la fecha actual
+        const fechaBase = formData.date ? new Date(formData.date) : new Date();
+
+        if (tipoPicker === 'date') {
+          // Guardamos Año, Mes y Día elegidos, manteniendo la hora actual por ahora
+          fechaBase.setFullYear(selectedDate.getFullYear());
+          fechaBase.setMonth(selectedDate.getMonth());
+          fechaBase.setDate(selectedDate.getDate());
+          
+          setFormData(prev => ({ ...prev, date: fechaBase.toISOString() }));
+
+          // 🔥 PASO 2 AUTOMÁTICO: Una vez elegida la fecha, abrimos la hora de inmediato
+          setTimeout(() => {
+            DateTimePickerAndroid.open({
+              value: fechaBase,
+              mode: 'time',
+              is24Hour: true,
+              onChange: (e, timeDate) => onDateChange(e, timeDate, 'time'),
+            });
+          }, 100); // Pequeño delay para que no se traslapen los modales nativos
+
+        } else if (tipoPicker === 'time') {
+          // Guardamos Horas y Minutos elegidos sobre la fecha que ya teníamos
+          fechaBase.setHours(selectedDate.getHours());
+          fechaBase.setMinutes(selectedDate.getMinutes());
+          fechaBase.setSeconds(0);
+          fechaBase.setMilliseconds(0);
+
+          setFormData(prev => ({ ...prev, date: fechaBase.toISOString() }));
+        }
+      } else {
+        // En iOS se sigue manejando directo con la rueda unificada en vivo
+        setFormData(prev => ({ ...prev, date: selectedDate.toISOString() }));
+      }
+    }
+  };
+
+// 2. Decide cómo abrir el picker según el Sistema Operativo
 const openDateTimePicker = () => {
-  if (Platform.OS === 'android') {
-    // API Nativa Imperativa para Android (Evita el error de 'dismiss')
-    DateTimePickerAndroid.open({
-      value: formData.date ? new Date(formData.date) : new Date(),
-      onChange: onDateChange,
-      mode: 'date', // Android requiere abrir primero la fecha
-      is24Hour: true,
-      minimumDate: new Date(),
-    });
-    
-    // Nota: Si quieres pedir la hora inmediatamente después en Android, 
-    // puedes encadenar otro DateTimePickerAndroid.open en el onChange del primero configurando el mode: 'time'.
-  } else {
-    // iOS sigue usando el estado clásico de JSX
-    setShowWheelPicker(true);
-  }
-};
+    if (Platform.OS === 'android') {
+      // Android abre PRIMERO el calendario (date)
+      DateTimePickerAndroid.open({
+        value: formData.date ? new Date(formData.date) : new Date(),
+        mode: 'date', 
+        is24Hour: true,
+        minimumDate: new Date(),
+        onChange: (event, selectedDate) => onDateChange(event, selectedDate, 'date'),
+      });
+    } else {
+      // iOS sigue usando la rueda de JSX
+      setShowWheelPicker(true);
+    }
+  };
 
   const dynamicBg = isDark ? '#121212' : '#dedede';
   const titles = isDark ? '#cc00ff' : '#9c0000';
@@ -568,7 +720,7 @@ const openDateTimePicker = () => {
           onChangeText={(text) => setFormData({ ...formData, title: text })}
         />
 
-        {/* 🎡 SELECTOR DE RUEDAS (DATETIME PICKER) */}
+{/* 🎡 SELECTOR DE FECHA Y HORA */}
         <Text style={[styles.inputLabel, { color: isDark ? '#a1a1aa' : '#71717a' }]}>Fecha y Hora</Text>
         
         <TouchableOpacity 
@@ -582,7 +734,7 @@ const openDateTimePicker = () => {
           </Text>
         </TouchableOpacity>
 
-        {/* 🍏 Solo renderiza el JSX si estamos en iOS */}
+        {/* 🍏 Rueda exclusiva para iOS (Muestra fecha y hora juntos de forma nativa) */}
         {Platform.OS === 'ios' && showWheelPicker && (
           <View>
             <DateTimePicker
@@ -591,17 +743,16 @@ const openDateTimePicker = () => {
               display="spinner"
               is24Hour={true}
               minimumDate={new Date()}
-              onChange={onDateChange}
+              onChange={(event, date) => onDateChange(event, date)}
             />
             <TouchableOpacity 
               style={styles.iosConfirmButton}
               onPress={() => setShowWheelPicker(false)}
             >
-              <Text style={styles.iosConfirmButtonText}>Confirmar Fecha 📅</Text>
+              <Text style={styles.iosConfirmButtonText}>Confirmar Fecha y Hora 📅</Text>
             </TouchableOpacity>
           </View>
         )}
-
         {showWheelPicker && (
           <DateTimePicker
             value={formData.date ? new Date(formData.date) : new Date()}

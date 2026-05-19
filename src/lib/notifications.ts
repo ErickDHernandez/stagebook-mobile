@@ -37,10 +37,10 @@ export async function registerForPushNotificationsAsync(): Promise<string | null
       return null;
     }
 
-    // Obtiene el token real de producción
+    // 🌟 EL CAMBIO CLAVE: Cambiamos a getExpoPushTokenAsync
     const tokenData = await Notifications.getExpoPushTokenAsync();
     token = tokenData.data;
-    console.log("¡Token Real de StageBook generado!", token);
+    console.log("🎫 ¡Expo Push Token universal generado!", token);
     
   } catch (error) {
     console.error("Error al registrar las notificaciones push:", error);

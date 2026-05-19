@@ -147,3 +147,10 @@ export interface AlertConfig {
   buttons?: AlertButton[];
   onClose?: () => void;
 }
+
+// Notificaciones
+export interface NotificacionPayload {
+  idDestinatario:string;
+  titulo: string;
+  cuerpo: string;
+}

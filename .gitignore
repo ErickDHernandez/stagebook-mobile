@@ -46,6 +46,8 @@ app-example
 .env
 .env.local
 .env.*.local
+google-services.json
+GoogleService-Info.plist
 
 # Logs
 *.log
@@ -61,3 +63,18 @@ coverage/
 # Extras de desarrollo
 .temp/
 .tmp/
+
+# Xcode locales (si generas /ios)
+*.xcworkspace
+xcuserdata/
+
+# Android Keystore y propiedades locales
+*.keystore
+local.properties
+
+# Bloqueos de paquetes alternativos (opcional)
+.npm/
+.eslintcache
+
+# Si usas simuladores de iOS
+.watchmanconfig
