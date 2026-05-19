@@ -31,7 +31,6 @@ yarn-error.*
 *.pem
 
 # local env files
-.env*.local
 
 # typescript
 *.tsbuildinfo
@@ -41,11 +40,6 @@ app-example
 # generated native folders
 /ios
 /android
-
-# Secretos y variables de entorno
-.env
-.env.local
-.env.*.local
 
 # Logs
 *.log

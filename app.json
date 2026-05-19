@@ -14,7 +14,7 @@
     },
     "android": {
       "package": "com.yoscompany.stagebook",
-      "googleServicesFile": "env:ANDROID_GOOGLE_SERVICES_BASE64",
+      "googleServicesFile": "./google-services.json",
       "edgeToEdgeEnabled": true,
       "predictiveBackGestureEnabled": false,
       "adaptiveIcon": {

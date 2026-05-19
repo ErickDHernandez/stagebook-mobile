@@ -316,7 +316,7 @@ function generarMensajePersonalizado(tipo: 'ensayo' | 'evento', fechaString: str
     setFormData({ 
       projectId: myOwnedProjects.length === 1 ? myOwnedProjects[0].id : '', 
       title: '', 
-      date: new Date().toISOString().slice(0, 16).replace('T', ' '), // Temp placeholder fecha actual
+      date: new Date().toISOString(), // Temp placeholder fecha actual
       location: '', 
       description: '' 
     }); 
