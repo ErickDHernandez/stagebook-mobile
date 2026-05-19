@@ -46,8 +46,6 @@ app-example
 .env
 .env.local
 .env.*.local
-google-services.json
-GoogleService-Info.plist
 
 # Logs
 *.log
