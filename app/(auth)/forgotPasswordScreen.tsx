@@ -1,10 +1,11 @@
+import { GlobalAlertRef } from '@/src/components/GlobalAlert';
 import { MyText } from '@/src/components/ThemedText';
 import { supabase } from '@/src/lib/supabase';
 import * as AuthSession from 'expo-auth-session';
 import { useRouter } from 'expo-router';
 import React, { useState } from 'react';
+
 import {
-  Alert,
   Platform,
   StyleSheet,
   TextInput,
@@ -22,7 +23,11 @@ export default function ForgotPasswordScreen() {
 
   const handleSendReset = async () => {
     if (!email) {
-      Alert.alert("Error", "Por favor, introduce tu correo electrónico.");
+         GlobalAlertRef.show({
+          title: 'Error',
+          message: 'Por favor introduce tu correo electrónico',
+          type: 'error'
+        });
       return;
     }
 
@@ -36,13 +41,23 @@ export default function ForgotPasswordScreen() {
     setLoading(false);
 
     if (error) {
-      Alert.alert("Error", error.message);
+         GlobalAlertRef.show({
+          title: 'Error',
+          message: 'Error.',
+          type: 'error'
+        });
     } else {
-      Alert.alert(
-        "Correo enviado", 
-        "Revisa tu bandeja de entrada para recuperar tu guion.",
-        [{ text: "OK", onPress: () => router.back() }]
-      );
+     GlobalAlertRef.show({
+      title: 'Correo enviado',
+      message: 'Revisa tu bandeja de entrada para recuperar tu guion.',
+      type: 'success',
+      buttons:[
+      {
+        text: 'OK',
+        onPress: () => router.back() 
+      }
+      ]
+     });
     }
   };
 

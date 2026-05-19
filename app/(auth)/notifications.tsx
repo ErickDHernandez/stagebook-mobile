@@ -1,9 +1,10 @@
+import { GlobalAlertRef } from '@/src/components/GlobalAlert';
 import Typewriter from '@/src/components/Typewriter';
 import { supabase } from '@/src/lib/supabase';
-import { LinearGradient } from 'expo-linear-gradient'; // <-- Importamos para el fondo difuminado
+import { LinearGradient } from 'expo-linear-gradient';
 import React, { useEffect, useState } from 'react';
-import { Alert, FlatList, Platform, StyleSheet, Text, TouchableOpacity, View, useColorScheme } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context'; // <-- Para respetar el notch/status bar
+import { FlatList, Platform, StyleSheet, Text, TouchableOpacity, View, useColorScheme } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 export default function NotificationsScreen() {
     const insets = useSafeAreaInsets();
@@ -32,7 +33,11 @@ export default function NotificationsScreen() {
             setInvitations(data || []);
         } catch (error) {
             console.error("Error fetching invitations:", error);
-            Alert.alert("Error", "No se pudieron cargar las invitaciones.");
+               GlobalAlertRef.show({
+                title: 'Error',
+                message: 'No se pudieron cargar las invitaciones.',
+                type: 'error'
+            });
         } finally {
             setLoading(false);
             setRefreshing(false);
@@ -56,10 +61,17 @@ export default function NotificationsScreen() {
                 .eq('id', invitation.id);
                 
             fetchInvitations();
-            Alert.alert("Éxito", `Has ${action === 'accepted' ? 'aceptado' : 'rechazado'} la invitación.`);
+               GlobalAlertRef.show({
+                title: 'Éxito',
+                message: `Has ${action === 'accepted' ? 'aceptado' : 'rechazado'} la invitación.`,
+                type: 'success'
+            });
         } catch (error) {
-            console.error("Error al procesar acción:", error);
-            Alert.alert("Error", "No se pudo procesar la solicitud.");
+               GlobalAlertRef.show({
+                title: 'Error',
+                message: 'No se pudo procesar la solicitud',
+                type: 'error'
+            });
         }
     };
 

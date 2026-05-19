@@ -1,9 +1,9 @@
+import { GlobalAlertRef } from '@/src/components/GlobalAlert';
 import { MyText } from '@/src/components/ThemedText';
 import { supabase } from '@/src/lib/supabase';
 import { useRouter } from 'expo-router';
 import React, { useState } from 'react';
 import {
-  Alert,
   Platform,
   StyleSheet,
   TextInput,
@@ -21,7 +21,11 @@ export default function ResetPasswordScreen() {
 
   const updatePassword = async () => {
     if (newPassword.length < 8) {
-      Alert.alert("Error", "La nueva clave debe tener al menos 8 caracteres.");
+         GlobalAlertRef.show({
+          title: 'Error',
+          message: 'La nueva clave debe tener al menos 8 caracteres.',
+          type: 'error'
+        });
       return;
     }
 
@@ -33,13 +37,20 @@ export default function ResetPasswordScreen() {
     setLoading(false);
 
     if (error) {
-      Alert.alert("Error al actualizar el libreto", error.message);
+         GlobalAlertRef.show({
+            title: 'Error',
+            message: 'Error al actualizar el libreto',
+            type: 'error'
+          });
     } else {
-      Alert.alert(
-        "¡Acción lista!", 
-        "Contraseña actualizada. ¡Ya puedes entrar a escena!",
-        [{ text: "ENTRAR", onPress: () => router.replace('/(auth)/login') }]
-      );
+      GlobalAlertRef.show({
+        title: ' ¡Acción lista!',
+        message: 'Contraseña actualizada. ¡Ya puedes entrar a escena!',
+        type: 'success',
+        buttons:[
+          { text: "ENTRAR", onPress: () => router.replace('/(auth)/login') }
+        ]
+      });
     }
   };
 

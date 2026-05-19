@@ -1,8 +1,8 @@
+import { GlobalAlertRef } from '@/src/components/GlobalAlert';
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import React from 'react';
 import {
-  Alert,
   Dimensions,
   Modal,
   ScrollView,
@@ -35,9 +35,11 @@ export const ProjectDetailModal = ({ visible, onClose, project, isDark }: Projec
 
   // --- LÓGICA DE ELIMINACIÓN ---
   const handleEliminar = () => {
-    Alert.alert(
-      "Eliminar Producción",
-      `¿Estás seguro de que quieres borrar "${project.title}"? Esta acción no se puede deshacer.`,
+   GlobalAlertRef.show({
+      title: "Eliminar Producción",
+      message:`¿Estás seguro de que quieres borrar "${project.title}"? Esta acción no se puede deshacer.`,
+      type: 'warning',
+      buttons: 
       [
         { text: "Cancelar", style: "cancel" },
         { 
@@ -50,15 +52,17 @@ export const ProjectDetailModal = ({ visible, onClose, project, isDark }: Projec
               .eq('id', project.id);
             
             if (error) {
-              Alert.alert("Error", "No se pudo eliminar la producción.");
+              GlobalAlertRef.show({
+                title: "Error", 
+                message: "No se pudo eliminar la producción."
+            });
             } else {
-              onClose(); // Cerrar modal tras eliminar
-              // Aquí podrías disparar un refresh de la lista
+              onClose(); 
             }
           } 
         }
       ]
-    );
+    });
   };
 
 const handleEditar = () => {

@@ -1,3 +1,4 @@
+import { GlobalAlertRef } from '@/src/components/GlobalAlert';
 import { MyText } from '@/src/components/ThemedText';
 import { vibrateError } from '@/src/components/vibration';
 import { supabase } from '@/src/lib/supabase';
@@ -7,7 +8,6 @@ import { useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Image,
   KeyboardAvoidingView,
   Platform,
@@ -78,7 +78,11 @@ export default function OnboardingScreen() {
       }
     } catch (error) {
       console.error(error);
-      Alert.alert('Error', 'No se pudo subir la foto artística');
+         GlobalAlertRef.show({
+          title: 'Campos incompletos',
+          message: 'Por favor, llena ambos campos de contraseña.',
+          type: 'error'
+        });
     } finally {
       setUploading(false);
     }
@@ -87,7 +91,11 @@ export default function OnboardingScreen() {
   const handleFinish = async () => {
     if (!username.trim()) {
       vibrateError();
-      Alert.alert("Reparto Incompleto", "Debes elegir un @username para que se te reconozca en el elenco.");
+         GlobalAlertRef.show({
+          title: 'Reparto incompleto',
+          message: 'Debes elegir un @username para que se te reconozca en el elenco.',
+          type: 'error'
+        });
       return;
     }
 
@@ -107,7 +115,11 @@ export default function OnboardingScreen() {
     if (!error) {
       router.replace('../(app)/ActiveSummaryScreen'); 
     } else {
-      Alert.alert("Error de Registro", "Ese @username ya está ocupado. Elige otro para tu marquesina.");
+        GlobalAlertRef.show({
+          title: 'Error de Registro',
+          message: 'Ese @username ya está ocupado. Elige otro para tu marquesina.',
+          type: 'error'
+        });
       setLoading(false);
     }
   };

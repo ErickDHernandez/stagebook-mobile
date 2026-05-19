@@ -1,3 +1,4 @@
+import { GlobalAlertRef } from '@/src/components/GlobalAlert';
 import Typewriter from '@/src/components/Typewriter';
 import { supabase } from '@/src/lib/supabase';
 import { Ionicons } from '@expo/vector-icons';
@@ -5,7 +6,6 @@ import * as WebBrowser from 'expo-web-browser';
 import React, { useEffect, useState } from 'react';
 import {
     ActivityIndicator,
-    Alert,
     FlatList,
     Modal,
     Platform,
@@ -88,7 +88,11 @@ export default function LibraryScreen() {
         setViewerUrl(finalUrl);
     } catch (error) {
         console.error("Error al generar vista previa:", error);
-        Alert.alert("Error", "No se pudo cargar la vista previa del libreto.");
+           GlobalAlertRef.show({
+            title: 'Error',
+            message: 'No se pudo cargar la vista previa del libreto.',
+            type: 'error'
+        });
     } finally {
         setLoading(false);
     }

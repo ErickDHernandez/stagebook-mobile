@@ -1,4 +1,5 @@
 // profile.tsx
+import { GlobalAlertRef } from '@/src/components/GlobalAlert';
 import { supabase } from "@/src/lib/supabase";
 import { UserProfileData } from "@/src/types";
 import React, { useEffect, useState } from "react";
@@ -83,7 +84,11 @@ export default function PerfilScreen() {
       
       setUserData(updatedData);
       setEditModalVisible(false);
-      Alert.alert("Éxito", "Perfil actualizado correctamente");
+         GlobalAlertRef.show({
+          title: '¡ÉXITO!',
+          message: 'Perfil actualizado correctamente',
+          type: 'error'
+        });
     } catch (error: any) {
       Alert.alert("Error", error.message || "No se pudo actualizar");
     }

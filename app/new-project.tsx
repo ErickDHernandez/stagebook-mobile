@@ -1,4 +1,5 @@
 import { CharacterModal } from "@/src/components/CharacterModal";
+import { GlobalAlertRef } from '@/src/components/GlobalAlert';
 import { LoadingOverlay } from "@/src/components/LoadingOverlay";
 import { ProductionModal } from "@/src/components/ProductionModal";
 import Typewriter from "@/src/components/Typewriter";
@@ -6,14 +7,14 @@ import { Ionicons } from '@expo/vector-icons';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
+
 import {
-    Alert,
     ScrollView,
     Text,
     TextInput,
     TouchableOpacity,
     useColorScheme,
-    View,
+    View
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getStyles } from "./(app)/project/newStyles";
@@ -61,10 +62,12 @@ const onDateChange = (event: any, selectedDate?: Date) => {
         if (showPicker.mode === 'start') {
             // VALIDACIÓN: Estreno no puede ser posterior a clausura
             if (formData.end_date && formattedDate > formData.end_date) {
-                Alert.alert(
-                    "Error de Cronología",
-                    "El estreno no puede ser después de la clausura. Se ha reiniciado la selección."
-                );
+                GlobalAlertRef.show({
+                    title: 'Error de Cronología',
+                    message: 'El estreno no puede ser después de la clausura. Se ha reiniciado la selección.',
+                    type: 'error'
+                });
+
                 // Reiniciamos solo la fecha de inicio
                 setFormData({ ...formData, start_date: '' });
                 return;
@@ -73,10 +76,11 @@ const onDateChange = (event: any, selectedDate?: Date) => {
         } else {
             // VALIDACIÓN: Clausura no puede ser anterior al estreno
             if (formattedDate < formData.start_date) {
-                Alert.alert(
-                    "Error de Cronología",
-                    "La clausura no puede ser antes del estreno. Se ha reiniciado la selección."
-                );
+                GlobalAlertRef.show({
+                    title: 'Error de Cronología',
+                    message: 'La clausura no puede ser antes del estreno. Se ha reiniciado la selección.',
+                    type: 'error'
+                });
                 // Reiniciamos solo la fecha de fin
                 setFormData({ ...formData, end_date: '' });
                 return;
@@ -90,10 +94,11 @@ const onDateChange = (event: any, selectedDate?: Date) => {
             fechaSeleccionada.setHours(0, 0, 0, 0);
 
             if (fechaSeleccionada < hoy) {
-                Alert.alert(
-                    "🎬 Nota de Producción", 
-                    "Como la fecha de clausura ya pasó, el proyecto se marcará como Inactivo."
-                );
+                GlobalAlertRef.show({
+                    title: 'Nota de Producción',
+                    message: 'Como la fecha de clausura ya pasó, el proyecto se marcará como Inactivo.',
+                    type: 'info'
+                });
                 setFormData({ 
                     ...formData, 
                     end_date: formattedDate, 
@@ -153,13 +158,17 @@ const onDateChange = (event: any, selectedDate?: Date) => {
 
 
 const cancelarProduccion = () => {
-    Alert.alert(
-        "🚨 CANCELAR PRODUCCIÓN",
-        "¿Estás seguro de que deseas abandonar este proyecto? Se borrarán todos los personajes, libretos y configuraciones actuales.",
-        [
-            { text: "SEGUIR EDITANDO", style: "cancel" },
+        GlobalAlertRef.show({
+            title: 'CANCELAR PRODUCCIÓN',
+            message: "¿Estás seguro de que deseas abandonar este proyecto? Se borrarán todos los personajes, libretos y configuraciones actuales.",
+            type: 'error',
+            buttons: [
             { 
-                text: "SÍ, ABANDONAR", 
+                text: "SEGUIR EDITANDO", 
+                style: "cancel" 
+            },
+            { 
+                text: "SALIR", 
                 style: "destructive", 
                 onPress: () => {
                     // Resetear datos base (Tabla: projects)
@@ -192,15 +201,23 @@ const cancelarProduccion = () => {
                 }
             }
         ]
-    );
+    });
 };
 
 const handleGuardar = async () => {
         // VALIDACIONES
-        if (!formData.title.trim()) return Alert.alert("Faltan datos", "El nombre es obligatorio.");
+        if (!formData.title.trim()) return    GlobalAlertRef.show({
+                                                    title: 'Campos incompletos',
+                                                    message: 'El nombre es obligatorio.',
+                                                    type: 'error'
+                                                });
         if (!formData.start_date || !formData.end_date) {
-            return Alert.alert("Fechas incompletas", "Define estreno y clausura.");
-        }
+            return    GlobalAlertRef.show({
+                        title: 'Fechas incompletas',
+                        message: 'Define estreno y clausura.',
+                        type: 'error'
+                    });
+                }
 
         setIsSaving(true);
         // 3. LLAMADA SIN ARGUMENTOS: El hook ya tiene el estado interno
@@ -208,14 +225,20 @@ const handleGuardar = async () => {
         setIsSaving(false);
 
         if (resultado.success) {
-            Alert.alert(
-                formData.id ? "¡Producción Actualizada!" : "¡Arriba el telón!",
-                formData.id ? "Los cambios se guardaron correctamente." : "¡Proyecto creado exitosamente!",
-                [{ text: "OK", onPress: () => {
-                    resetForm();
-                    router.replace('/(app)');
-                }}]
-            );
+            GlobalAlertRef.show({
+                title: formData.id ? "¡Producción Actualizada!" : "¡Arriba el telón!",
+                message: formData.id ? "Los cambios se guardaron correctamente." : "¡Proyecto creado exitosamente!",
+                type: 'success',
+                buttons: [
+                    {
+                        text: "OK",
+                        onPress: () => {
+                            resetForm();
+                            router.replace('/(app)');
+                        }
+                    }
+                ]
+            });
         }
     };
 
@@ -412,21 +435,27 @@ const handleGuardar = async () => {
                         onPress={async () => {
                             // 1. VALIDACIONES PREVIAS
                             if (!formData.title.trim()) {
-                                return Alert.alert("Faltan datos", "El nombre es obligatorio.");
+                                return    GlobalAlertRef.show({
+                                            title: 'Campos incompletos',
+                                            message: 'El nombre es obligatorio.',
+                                            type: 'error'
+                                        });
                             }
 
                             if (!formData.start_date || !formData.end_date) {
-                                return Alert.alert(
-                                    "Fechas incompletas", 
-                                    "Para levantar el telón, debes definir tanto la fecha de estreno como la de clausura. Podrás editarlo después"
-                                );
+                                return    GlobalAlertRef.show({
+                                    title: 'Fechas incompletas',
+                                    message: "Para levantar el telón, debes definir tanto la fecha de estreno como la de clausura. Podrás editarlo después",
+                                    type: 'error'
+                                });
                             }
 
                             if (formData.dias_funcion.length === 0) {
-                                return Alert.alert(
-                                    "Faltan funciones", 
-                                    "Debes seleccionar al menos un día de función a la semana. Podrás editarlo después"
-                                );
+                                GlobalAlertRef.show({
+                                    title: 'Faltan funciones',
+                                    message: 'Debes seleccionar al menos un día de función a la semana. Podrás editarlo después',
+                                    type: 'error'
+                                });
                             }
 
                             // 2. INICIO DE PROCESO (Encendemos el Overlay)
@@ -454,10 +483,11 @@ const handleGuardar = async () => {
                                     ? "El proyecto se guardó como INACTIVO debido a la fecha de clausura." 
                                     : formData.id ? "Los cambios se guardaron correctamente." : "¡Proyecto creado exitosamente!";
                                     
-                                Alert.alert(
-                                    formData.id ? "¡Producción Actualizada!" : "¡Arriba el telón!", 
-                                    mensajeAlert,
-                                    [
+                                GlobalAlertRef.show({
+                                    title: formData.id ? "¡Producción Actualizada!" : "¡Arriba el telón!",
+                                    message: mensajeAlert,
+                                    type: 'success',
+                                    buttons: [
                                         { 
                                             text: "OK", 
                                             onPress: () => {
@@ -466,7 +496,7 @@ const handleGuardar = async () => {
                                             } 
                                         }
                                     ]
-                                );
+                                });
                             }
                         }}
                     >

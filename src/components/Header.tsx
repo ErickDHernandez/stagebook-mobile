@@ -1,3 +1,4 @@
+import Logo from '@/src/components/Logo2';
 import { supabase } from '@/src/lib/supabase';
 import { Ionicons } from '@expo/vector-icons';
 import { useIsFocused } from '@react-navigation/native'; // <-- IMPORTANTE: Para detectar re-enfoque
@@ -11,10 +12,10 @@ interface HeaderProps {
   avatarUrl: string | null;
 }
 
-export const Header: React.FC<HeaderProps> = ({ avatarUrl }) => {
+export const Header: React.FC<HeaderProps> = ({ avatarUrl: initialAvatarUrl }) => {
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const isFocused = useIsFocused(); // <-- Retorna true si el usuario está viendo esta pantalla
+  const isFocused = useIsFocused(); // Ya lo tienes importado para las notificaciones
 
   const scheme = useColorScheme();
   const isDark = scheme === 'dark';
@@ -28,57 +29,42 @@ export const Header: React.FC<HeaderProps> = ({ avatarUrl }) => {
     : require('../../assets/images/logo.png');
 
   const [hasNotifications, setHasNotifications] = useState(false);
+  
+  // 1. Creamos un estado local para el Avatar que hereda el valor inicial
+  const [currentAvatarUrl, setCurrentAvatarUrl] = useState<string | null>(initialAvatarUrl);
 
+  // 2. Efecto para escuchar si la pantalla se enfoca y traer el avatar más fresco de Supabase
   useEffect(() => {
-    // Si la pantalla pierde el foco (el usuario entró a notificaciones), no hacemos nada
-    if (!isFocused) return; 
+    async function fetchFreshAvatar() {
+      try {
+        const { data: { user } } = await supabase.auth.getUser();
+        if (!user) return;
 
-    let channel: any;
+        const { data, error } = await supabase
+          .from('profiles')
+          .select('avatar_url')
+          .eq('id', user.id)
+          .single();
 
-    const setupNotificationListener = async () => {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) return;
+        if (error) throw error;
 
-      const checkPendingInvitations = async () => {
-        const { count, error } = await supabase
-          .from('project_invitations')
-          .select('*', { count: 'exact', head: true })
-          .eq('receiver_id', user.id)
-          .eq('status', 'pending');
-
-        if (!error && count !== null) {
-          setHasNotifications(count > 0);
+        if (data && data.avatar_url) {
+          setCurrentAvatarUrl(data.avatar_url);
         }
-      };
+      } catch (err) {
+        console.log("Error al refrescar el avatar en el Header:", err);
+      }
+    }
 
-      // Se ejecuta de inmediato al volver a enfocar la pantalla principal
-      checkPendingInvitations();
+    if (isFocused) {
+      fetchFreshAvatar();
+    }
+  }, [isFocused]);
 
-      // Listener en tiempo real por si llega una nueva mientras estás en la Home
-      channel = supabase
-        .channel('custom-invitations-channel')
-        .on(
-          'postgres_changes',
-          {
-            event: '*', 
-            schema: 'public',
-            table: 'project_invitations',
-            filter: `receiver_id=eq.${user.id}`
-          },
-          () => {
-            checkPendingInvitations();
-          }
-        );
-
-      channel.subscribe();
-    };
-
-    setupNotificationListener();
-
-    return () => {
-      if (channel) supabase.removeChannel(channel);
-    };
-  }, [isFocused]); // <-- Agregamos isFocused aquí para que el efecto se reinicie al volver
+  // También actualizamos el estado interno si la prop cambia directamente
+  useEffect(() => {
+    setCurrentAvatarUrl(initialAvatarUrl);
+  }, [initialAvatarUrl]); // <-- Agregamos isFocused aquí para que el efecto se reinicie al volver
 
   return (
     <LinearGradient
@@ -109,9 +95,16 @@ export const Header: React.FC<HeaderProps> = ({ avatarUrl }) => {
           {hasNotifications && <View style={styles.badge} />}
         </TouchableOpacity>
         
-        <TouchableOpacity onPress={() => router.push('/perfilScreen')} activeOpacity={0.7}>
-          <Image source={{ uri: avatarUrl || 'https://via.placeholder.com/150' }} style={styles.avatar} />
-        </TouchableOpacity>
+<TouchableOpacity onPress={() => router.push('/perfilScreen')} activeOpacity={0.7}>
+  {currentAvatarUrl ? (
+    <Image 
+      source={{ uri: currentAvatarUrl }} 
+      style={styles.avatar} 
+    />
+  ) : (
+    <Logo width={36} style={styles.miniAvatarLogo} />
+  )}
+</TouchableOpacity>
       </View>
     </LinearGradient>
   );
@@ -137,5 +130,13 @@ const styles = StyleSheet.create({
     borderRadius: 5,
     borderWidth: 1.5,
     borderColor: '#9d0000',
+  },
+  miniAvatarLogo: {
+    width: 36,
+    height: 36, 
+    borderRadius: 18, 
+    borderWidth: 1,
+    overflow: 'hidden', 
+    resizeMode: 'cover'
   },
 });

@@ -1,7 +1,8 @@
+import { GlobalAlertRef } from '@/src/components/GlobalAlert';
 import { supabase } from '@/src/lib/supabase';
 import * as DocumentPicker from 'expo-document-picker';
 import { useState } from 'react';
-import { Alert } from 'react-native';
+
 
 interface UserProfile {
     id: string;
@@ -162,7 +163,11 @@ export const useProjectForm = (initialProjectId?: string) => {
 
             return { success: true, projectId };
         } catch (error: any) {
-            Alert.alert("Error", error.message);
+               GlobalAlertRef.show({
+                title: 'Error',
+                message: 'Error',
+                type: 'error'
+            });
             return { success: false };
         }
     };

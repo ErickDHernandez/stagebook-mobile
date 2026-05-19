@@ -133,3 +133,17 @@ export interface CompanyNotification {
     name: string;
   };
 }
+// Alertas
+export interface AlertButton {
+  text: string;
+  style?: 'default' | 'cancel' | 'destructive';
+  onPress?: () => void | Promise<void>;
+}
+
+export interface AlertConfig {
+  title: string;
+  message: string;
+  type?: 'error' | 'success' | 'warning' | 'info';
+  buttons?: AlertButton[];
+  onClose?: () => void;
+}

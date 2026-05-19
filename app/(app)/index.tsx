@@ -1,3 +1,4 @@
+import { GlobalAlertRef } from '@/src/components/GlobalAlert';
 import { ProjectDetailModal } from "@/src/components/ProjectDetailModal";
 import { MyText } from "@/src/components/ThemedText";
 import Typewriter from "@/src/components/Typewriter";
@@ -9,7 +10,6 @@ import { useNavigation } from '@react-navigation/native';
 import { useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
-  Alert,
   Animated,
   Modal,
   Platform,
@@ -259,14 +259,22 @@ export default function ActiveSummaryScreen() {
     setIsCreateModalVisible(true);
   };
 
-  // 🆕 GUARDAR EN SUPABASE
+  //  GUARDAR EN SUPABASE
   const handleSaveCreate = async () => {
     if (!formData.projectId) {
-      Alert.alert("Campos incompletos", "Debes seleccionar un proyecto activo tuyo para asociarlo.");
+        GlobalAlertRef.show({
+          title: 'Campos incompletos',
+          message: 'Debes seleccionar un proyecto activo tuyo para asociarlo.',
+          type: 'error'
+        });
       return;
     }
     if (!formData.title || !formData.date) {
-      Alert.alert("Campos incompletos", "Por favor ingresa un título y una fecha.");
+         GlobalAlertRef.show({
+          title: 'Campos incompletos',
+          message: 'Por favor ingresa un título y una fecha.',
+          type: 'error'
+        });
       return;
     }
 
@@ -289,11 +297,19 @@ export default function ActiveSummaryScreen() {
       if (error) throw error;
 
       setIsCreateModalVisible(false);
-      Alert.alert("Éxito", `${createModalType === 'ensayo' ? 'Ensayo agendado' : 'Evento creado'} correctamente.`);
+         GlobalAlertRef.show({
+          title: '¡ÉXITO!',
+          message: `${createModalType === 'ensayo' ? 'Ensayo agendado' : 'Evento creado'} correctamente.`,
+          type: 'success'
+        });
       fetchData(); // Recargar datos
     } catch (err: any) {
       console.error(err);
-      Alert.alert("Error", "No se pudo guardar en la base de datos: " + err.message);
+        GlobalAlertRef.show({
+          title: 'Error',
+          message: 'No se pudo guardar en la base de datos: ',
+          type: 'error'
+        });
     } finally {
       setLoading(false);
     }

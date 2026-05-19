@@ -1,3 +1,4 @@
+import { GlobalAlert } from '@/src/components/GlobalAlert'; // Ajusta la ruta si es necesario
 import { Ionicons } from '@expo/vector-icons';
 import { createMaterialTopTabNavigator } from '@react-navigation/material-top-tabs';
 import * as NavigationBar from 'expo-navigation-bar';
@@ -161,19 +162,20 @@ useEffect(() => {
     }
   };
 
-  setupAuthAndProfile();
-
-  return () => {
-    isMounted = false;
-    if (channel) {
-      supabase.removeChannel(channel);
-    }
-  };
-}, []);
+    setupAuthAndProfile();
+    
+    return () => {
+      isMounted = false;
+      if (channel) {
+        supabase.removeChannel(channel);
+      }
+    };
+  }, []);
 
   return (
     <SafeAreaProvider>
       <TabNavigator avatarUrl={avatarUrl} />
+      <GlobalAlert />
     </SafeAreaProvider>
   );
 }
