@@ -345,6 +345,53 @@ const handleLogout = () => {
     ]
   });
 };
+const handleDeleteAccount = () => {
+  GlobalAlertRef.show({
+    title: '⚠️ ELIMINAR CUENTA ⚠️',
+    message: '¿Estás completamente seguro de que deseas abandonar el escenario de StageBook? Esta acción es irreversible y perderás todos tus proyectos, libretos y configuraciones.',
+    type: 'error', // Rojo dramático de advertencia crítica
+    buttons: [
+      {
+        text: 'CONSERVAR CUENTA',
+        style: 'cancel' // Cierra el modal sin hacer nada
+      },
+      {
+        text: 'SÍ, ELIMINAR',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            setLoading(true);
+
+            if (!userId) return;
+
+            // 1. Eliminamos el perfil de la base de datos (Tabla: profiles)
+            const { error: dbError } = await supabase
+              .from('profiles')
+              .delete()
+              .eq('id', userId);
+
+            if (dbError) throw dbError;
+
+            // 2. Cerramos la sesión en el dispositivo
+            await supabase.auth.signOut();
+
+            // 3. Redirigimos al Login limpianzo el historial de navegación
+            router.replace('/(auth)/login');
+
+          } catch (error: any) {
+            GlobalAlertRef.show({
+              title: 'Error de Red',
+              message: 'No se pudo procesar la baja en este momento: ' + error.message,
+              type: 'error'
+            });
+          } finally {
+            setLoading(false);
+          }
+        }
+      }
+    ]
+  });
+};
 
 async function handleToggleNotification(type: 'ensayo' | 'funcion' | 'evento', newValue: boolean) {
   // 1. Actualizar el estado visual de inmediato para que el switch se mueva fluido
@@ -621,6 +668,13 @@ async function handleToggleNotification(type: 'ensayo' | 'funcion' | 'evento', n
           <MyText style={styles.logoutBtnTextFull}>CERRAR SESIÓN</MyText>
         </TouchableOpacity>
 
+        <TouchableOpacity 
+          style={[styles.logoutButton, { borderColor: '#dc2626', marginTop: 12 }]} 
+          onPress={handleDeleteAccount}
+        >
+          <MyText style={[styles.logoutButtonText, { color: '#dc2626' }]}>ELIMINAR CUENTA</MyText>
+        </TouchableOpacity>
+
         <MyText style={styles.footerVersion}>StageBook v1.0.0 — 2026</MyText>
       </ScrollView>
     </SafeAreaView>
@@ -707,5 +761,22 @@ const styles = StyleSheet.create({
   eyeButton: {
     paddingBottom: 12, // Alineado con el padding inferior del texto
     paddingLeft: 10,
+  },
+  logoutButton: {
+    borderWidth: 1,
+    borderColor: '#71717a', // Gris neutro elegante para el botón de cerrar sesión
+    padding: 15,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 15,
+    backgroundColor: 'transparent', // Fondo transparente para que resalte el borde estilizado
+  },
+  logoutButtonText: {
+    color: '#71717a', 
+    fontWeight: 'bold',
+    letterSpacing: 1,
+    fontSize: 14,
+    textTransform: 'uppercase',
   },
 });
