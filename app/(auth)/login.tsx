@@ -91,27 +91,57 @@ export default function LoginScreen() {
     setButtonText('¡TELÓN ARRIBA!');
   };
 
-  // Login con Google
-  const handleGoogleLogin = async () => {
-    try {
-      const redirectUrl = AuthSession.makeRedirectUri({ scheme: 'stagebookmobile' });
+const handleGoogleLogin = async () => {
+  try {
+    // Forzamos el path exacto que tienes configurado en Supabase
+    const redirectUrl = AuthSession.makeRedirectUri({
+      scheme: 'stagebookmobile',
+      path: 'auth/callback', 
+    });
+//url generada
+    console.log('REDIRECCIÓN GENERADA:', redirectUrl);
 
-      const { data, error } = await supabase.auth.signInWithOAuth({
-        provider: 'google',
-        options: { redirectTo: redirectUrl, skipBrowserRedirect: true },
-      });
+    const { data, error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: { 
+        redirectTo: redirectUrl, 
+        skipBrowserRedirect: true 
+      },
+    });
 
-      if (error) throw new Error(error.message);
-      if (data?.url) {
-        await WebBrowser.openAuthSessionAsync(data.url, redirectUrl);
-      } else {
-        throw new Error('No se pudo iniciar sesión con Google');
+    if (error) throw new Error(error.message);
+    
+    if (data?.url) {
+      const response = await WebBrowser.openAuthSessionAsync(data.url, redirectUrl);
+      
+      if (response.type === 'success' && response.url) {
+
+        const urlToParse = response.url.replace('#', '?');
+        const parsedUrl = new URL(urlToParse);
+        const params = new URLSearchParams(parsedUrl.search);
+        
+        const accessToken = params.get('access_token');
+        const refreshToken = params.get('refresh_token');
+
+        if (accessToken && refreshToken) {
+          const { error: sessionError } = await supabase.auth.setSession({
+            access_token: accessToken,
+            refresh_token: refreshToken,
+          });
+
+          if (sessionError) throw sessionError;
+        } else {
+          console.error('No se encontraron tokens en la URL de respuesta:', response.url);
+        }
       }
-    } catch (err) {
-      console.error('Google login error:', err);
-      vibrateError();
+    } else {
+      throw new Error('No se pudo iniciar sesión con Google');
     }
-  };
+  } catch (err) {
+    console.error('Google login error:', err);
+    vibrateError();
+  }
+};
 
   // Escucha cambios de sesión
   useEffect(() => {

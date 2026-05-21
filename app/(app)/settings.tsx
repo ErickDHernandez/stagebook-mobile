@@ -64,50 +64,65 @@ export default function SettingsScreen() {
   const placeholderText = isDark ? '#555' : '#aaa';
 
   // --- CARGAR DATOS DE SUPABASE ---
-  useEffect(() => {
-    getProfile();
-  }, []);
+useEffect(() => {
+    if (isFocused) {
+      getProfile();
+    }
+  }, [isFocused]);
 
-  async function getProfile() {
+async function getProfile() {
     try {
       setLoading(true);
-      // 1. Obtener el usuario actual autenticado
-      const { data: { user }, error: authError } = await supabase.auth.getUser();
       
-      if (authError) throw authError;
+      // 1. Verificar primero si existe una sesión guardada de forma segura (sin lanzar excepciones)
+      const { data: { session }, error: sessionError } = await supabase.auth.getSession();
+      
+      // Si no hay sesión o hay un error de sesión, simplemente salimos pacíficamente al login
+      if (sessionError || !session?.user) {
+        console.log("No hay sesión activa en el almacenamiento local.");
+        setLoading(false);
+        router.replace('/(auth)/login');
+        return; 
+      }
 
-      if (user) {
-        setUserId(user.id);
+      const user = session.user;
+      setUserId(user.id);
         
-        // 2. Traer los detalles del perfil desde tu tabla 'profiles'
-        const { data, error, status } = await supabase
-          .from('profiles')
-          .select('full_name, bio, avatar_url, username, notification_ensayo, notification_funcion, notification_evento')
-          .eq('id', user.id)
-          .single();
+      // 2. Traer los detalles del perfil desde la tabla 'profiles'
+      const { data, error } = await supabase
+        .from('profiles')
+        .select('full_name, bio, avatar_url, username, notification_ensayo, notification_funcion, notification_evento')
+        .eq('id', user.id)
+        .maybeSingle();
 
-        if (error && status !== 406) {
-          throw error;
-        }
+      // Si hay un error real de red/base de datos al traer el perfil
+      if (error) throw error;
 
-        if (data) {
-          setNombre(data.full_name || '');
-          setUsername(data.username || '');
-          setBio(data.bio || '');
-          if (data.avatar_url) setAvatarUrl(data.avatar_url);
+      // 3. Si el registro existe, cargamos los datos
+      if (data) {
+        setNombre(data.full_name || '');
+        setUsername(data.username || '');
+        setBio(data.bio || '');
+        if (data.avatar_url) setAvatarUrl(data.avatar_url);
 
-          setNotifEnsayo(data.notification_ensayo ?? true);
-          setNotifFuncion(data.notification_funcion ?? true);
-          setNotifEvento(data.notification_evento ?? false);
-
-        }
-      } 
+        setNotifEnsayo(data.notification_ensayo ?? true);
+        setNotifFuncion(data.notification_funcion ?? true);
+        setNotifEvento(data.notification_evento ?? false);
+      } else {
+        // Cuenta nueva: El usuario está loggeado en Auth pero no tiene fila en 'profiles' aún
+        console.log("Primer inicio de sesión: Perfil listo para ser creado.");
+        setNombre(user.user_metadata?.full_name || '');
+        setUsername('');
+        setBio('');
+      }
+      
     } catch (error: any) {
-         GlobalAlertRef.show({
-          title: 'Error',
-          message: 'No se pudieron cargar los datos del libreto',
-          type: 'error'
-        });
+      console.error("Error detallado en getProfile:", error);
+      GlobalAlertRef.show({
+        title: 'Error de Conexión',
+        message: 'Hubo un problema al sincronizar los datos de tu perfil. Intenta de nuevo.',
+        type: 'error'
+      });
     } finally {
       setLoading(false);
     }

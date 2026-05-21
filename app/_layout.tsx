@@ -32,11 +32,22 @@ export default function RootLayout() {
     const isPerfilScreen = segments[0] === 'perfilScreen';
     const isNotificationScreen = (segments as string[]).includes('notifications');
 
-    if (session && !inAppGroup &&!isNewProject && !isPerfilScreen && !isNotificationScreen) {
-      router.replace('/(app)');
-    } else if (!session && (inAppGroup || isNewProject || isNotificationScreen)) {
-      router.replace('/login');
-    }
+const isInsideProtectedZone = inAppGroup || isNewProject || isPerfilScreen || isNotificationScreen;
+
+    // ✨ SOLUCIÓN AL CONGELAMIENTO: Diferimos la navegación al siguiente tick de renderizado
+    const timer = setTimeout(() => {
+      if (session) {
+        if (!isInsideProtectedZone) {
+          router.replace('/(app)');
+        }
+      } else {
+        if (isInsideProtectedZone) {
+          router.replace('/(auth)/login');
+        }
+      }
+    }, 1); // 1ms es suficiente para que el Stack se monte en el árbol nativo
+
+    return () => clearTimeout(timer);
   }, [session, initialized, segments]);
 
   // Loading mientras inicializa

@@ -5,7 +5,7 @@ import React, { ComponentProps, useEffect, useState } from 'react';
 import { Platform, StyleSheet, useColorScheme, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { GlobalAlert } from '@/src/components/GlobalAlert'; // <-- CONECTADO: Tu Alerta Global
+import { GlobalAlert } from '@/src/components/GlobalAlert';
 import { Header } from '@/src/components/Header';
 import { supabase } from '@/src/lib/supabase';
 import AgendaScreen from './agenda';

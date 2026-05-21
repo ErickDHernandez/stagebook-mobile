@@ -22,44 +22,80 @@ export default function ForgotPasswordScreen() {
   const isDark = scheme === 'dark';
 
   const handleSendReset = async () => {
-    if (!email) {
-         GlobalAlertRef.show({
-          title: 'Error',
-          message: 'Por favor introduce tu correo electrónico',
-          type: 'error'
-        });
-      return;
-    }
+  if (!email) {
+    GlobalAlertRef.show({
+      title: 'Error',
+      message: 'Por favor introduce tu correo electrónico',
+      type: 'error'
+    });
+    return;
+  }
 
-    setLoading(true);
-    const redirectUrl = AuthSession.makeRedirectUri({ path: 'reset-password' });
+  // 1. Iniciamos el estado de carga y congelamos el botón
+  setLoading(true);
 
+  try {
+    // 2. Generamos la URI con el esquema nativo de tu app
+    const redirectUrl = AuthSession.makeRedirectUri({
+      scheme: 'stagebookmobile',
+      path: 'reset-password',
+    });
+
+    console.log('Intentando enviar a:', redirectUrl);
+
+    // 3. Petición a Supabase
     const { error } = await supabase.auth.resetPasswordForEmail(email, {
       redirectTo: redirectUrl,
     });
 
-    setLoading(false);
+    // 4. Si Supabase responde, pero con un error controlado de su API
+  if (error) {
+      console.log('Error controlado de Supabase:', error);
 
-    if (error) {
-         GlobalAlertRef.show({
-          title: 'Error',
-          message: 'Error.',
+      // Verificamos si el error es por exceso de intentos (Rate Limit)
+      if (error.message?.includes('rate limit exceeded') || error.status === 429) {
+        GlobalAlertRef.show({
+          title: 'Demasiados intentos',
+          message: 'Has solicitado demasiados guiones seguidos. Por favor, espera un minuto antes de volver a intentarlo.',
           type: 'error'
         });
-    } else {
-     GlobalAlertRef.show({
-      title: 'Correo enviado',
-      message: 'Revisa tu bandeja de entrada para recuperar tu guion.',
-      type: 'success',
-      buttons:[
-      {
-        text: 'OK',
-        onPress: () => router.back() 
+      } else {
+        // Cualquier otro error de Supabase (ej. correo no registrado si lo tienes configurado así)
+        GlobalAlertRef.show({
+          title: 'No se pudo enviar',
+          message: error.message || 'Asegúrate de que el correo sea válido.',
+          type: 'error'
+        });
       }
-      ]
-     });
+    } else {
+      // 5. ¡ÉXITO! Aquí sí o sí se mostrará tu alerta
+      console.log('¡Correo enviado con éxito!');
+      GlobalAlertRef.show({
+        title: 'Correo enviado',
+        message: 'Revisa tu bandeja de entrada para recuperar tu guion.',
+        type: 'success',
+        buttons: [
+          {
+            text: 'OK',
+            onPress: () => router.back() 
+          }
+        ]
+      });
     }
-  };
+
+  } catch (caughtError: any) {
+    // 6. Si el código crasheó (ej. AuthSession falló o no hay internet)
+    console.error('Crash severo en la petición:', caughtError);
+    GlobalAlertRef.show({
+      title: 'Fallo de conexión',
+      message: caughtError.message || 'Ocurrió un error inesperado en la app.',
+      type: 'error'
+    });
+  } finally {
+    // 7. PASE LO QUE PASE (éxito o error), liberamos el botón
+    setLoading(false);
+  }
+};
 
   // Colores dinámicos manuales para el fondo
   const dynamicBg = isDark ? '#121212' : '#FFFFFF';
