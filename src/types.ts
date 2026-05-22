@@ -53,6 +53,14 @@ export interface ProfileHeaderProps {
   highlights?: HighlightItem[]; 
 }
 
+export interface Spark {
+  id: number;
+  x: number;
+  y: number;
+  size: number;
+  color: string;
+}
+
 //interfaces de Proyectos
 export interface Project {
   id: string;
@@ -154,3 +162,4 @@ export interface NotificacionPayload {
   titulo: string;
   cuerpo: string;
 }
+

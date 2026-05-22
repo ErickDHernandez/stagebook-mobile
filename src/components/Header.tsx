@@ -1,4 +1,3 @@
-import Logo from '@/src/components/Logo2';
 import { supabase } from '@/src/lib/supabase';
 import { Ionicons } from '@expo/vector-icons';
 import { useIsFocused } from '@react-navigation/native';
@@ -7,6 +6,7 @@ import { useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import { Image, StyleSheet, Text, TouchableOpacity, View, useColorScheme } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Spark } from '../types';
 
 interface HeaderProps {
   avatarUrl: string | null;
@@ -30,6 +30,7 @@ export const Header: React.FC<HeaderProps> = ({ avatarUrl: initialAvatarUrl }) =
 
   const [hasNotifications, setHasNotifications] = useState(false);
   const [currentAvatarUrl, setCurrentAvatarUrl] = useState<string | null>(initialAvatarUrl);
+  const [sparks, setSparks] = useState<Spark[]>([]);
 
   // --- LÓGICA DE NOTIFICACIONES Y AVATAR EN UN SOLO EFECTO EFICIENTE ---
   useEffect(() => {
@@ -99,6 +100,57 @@ export const Header: React.FC<HeaderProps> = ({ avatarUrl: initialAvatarUrl }) =
     setCurrentAvatarUrl(initialAvatarUrl);
   }, [initialAvatarUrl]);
 
+  useEffect(() => {
+    if (sparks.length === 0) return;
+
+    const frameId = setInterval(() => {
+      setSparks((prevSparks) =>
+        prevSparks
+          .map((spark) => ({
+            ...spark,
+            // Las chispas se dispersan radialmente reduciendo ligeramente su tamaño
+            x: spark.x * 1.15,
+            y: spark.y * 1.15 + 0.5, // Añade un toque leve de gravedad hacia abajo
+            size: Math.max(0, spark.size - 0.2),
+          }))
+          .filter((spark) => spark.size > 0.5) // Eliminamos las que desaparecen
+      );
+    }, 16); // ~60 FPS aproximados
+
+    return () => clearInterval(frameId);
+  }, [sparks]);
+
+  // Función detonadora del efecto al presionar la foto
+  const triggerSparksEffect = () => {
+    const colors = isDark 
+      ? ['#D4AF37', '#FFD700', '#FF4500', '#FFFFFF'] // Chispas doradas/fuego para modo oscuro
+      : ['#dc2626', '#FF6B6B', '#FFD93D', '#4D96FF']; // Confeti colorido para modo claro
+
+    const newSparks: Spark[] = Array.from({ length: 12 }).map((_, index) => {
+      // Ángulo aleatorio en radianes para una dispersión completa de 360 grados
+      const angle = Math.random() * Math.PI * 2;
+      const speed = Math.random() * 4 + 2; // Velocidad de explosión inicial
+
+      return {
+        id: Date.now() + index,
+        x: Math.cos(angle) * speed,
+        y: Math.sin(angle) * speed,
+        size: Math.random() * 5 + 4, // Tamaños variados entre 4px y 9px
+        color: colors[Math.floor(Math.random() * colors.length)],
+      };
+    });
+
+    setSparks(newSparks);
+  };
+
+  const BlockedProfileIndicator = () => {
+    return (
+      <View style={styles.blockedProfileContainer}>
+        <Ionicons name="lock-closed" size={20} color="#fff" />
+      </View>
+    );
+  };
+
   return (
     <LinearGradient
       colors={[mainRed, shadowColor]} 
@@ -128,15 +180,39 @@ export const Header: React.FC<HeaderProps> = ({ avatarUrl: initialAvatarUrl }) =
           {hasNotifications && <View style={styles.badge} />}
         </TouchableOpacity>
         
-        <TouchableOpacity onPress={() => router.push('/perfilScreen')} activeOpacity={0.7}>
+       <TouchableOpacity 
+          onPress={triggerSparksEffect} 
+          activeOpacity={0.8}
+          style={styles.avatarTouchContainer}
+        >
           {currentAvatarUrl ? (
             <Image 
               source={{ uri: currentAvatarUrl }} 
               style={styles.avatar} 
             />
           ) : (
-            <Logo width={36} style={styles.miniAvatarLogo} />
+            <BlockedProfileIndicator />
           )}
+
+          {/* Renderizado en tiempo real de las chispas */}
+          {sparks.map((spark) => (
+            <View
+              key={spark.id}
+              style={[
+                styles.spark,
+                {
+                  width: spark.size,
+                  height: spark.size,
+                  borderRadius: spark.size / 2,
+                  backgroundColor: spark.color,
+                  transform: [
+                    { translateX: spark.x },
+                    { translateY: spark.y }
+                  ],
+                },
+              ]}
+            />
+          ))}
         </TouchableOpacity>
       </View>
     </LinearGradient>
@@ -170,5 +246,18 @@ const styles = StyleSheet.create({
     borderRadius: 18, 
     borderWidth: 1,
     overflow: 'hidden', 
+  },
+  avatarTouchContainer: { position: 'relative', justifyContent: 'center', alignItems: 'center' },
+  spark: {
+    position: 'absolute',
+    pointerEvents: 'none', 
+  },
+  blockedProfileContainer: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#ccc',
+    justifyContent: 'center',
+    alignItems: 'center',
   },
 });
