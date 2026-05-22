@@ -1,13 +1,12 @@
+import { GlobalAlert } from '@/src/components/GlobalAlert';
+import { Header } from '@/src/components/Header';
 import { Ionicons } from '@expo/vector-icons';
 import { createMaterialTopTabNavigator } from '@react-navigation/material-top-tabs';
 import * as NavigationBar from 'expo-navigation-bar';
-import React, { ComponentProps, useEffect, useState } from 'react';
-import { Platform, StyleSheet, useColorScheme, View } from 'react-native';
+import React, { ComponentProps, useEffect } from 'react';
+import { Platform, useColorScheme, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
-
-import { GlobalAlert } from '@/src/components/GlobalAlert';
-import { Header } from '@/src/components/Header';
-import { supabase } from '@/src/lib/supabase';
+import { useAuth } from '../_layout';
 import AgendaScreen from './agenda';
 import ArchiveScreen from './archive';
 import ActiveSummaryScreen from './index';
@@ -93,63 +92,8 @@ function TabNavigator({ avatarUrl }: { avatarUrl: string | null }) {
 }
 
 export default function AppLayout() {
-  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
-
-  useEffect(() => {
-    let isMounted = true;
-    let channel: any = null;
-
-    const setupAuthAndProfile = async () => {
-      try {
-        const { data: { user } } = await supabase.auth.getUser();
-        if (!user || !isMounted) return;
-
-        // Carga inicial del perfil
-        const { data } = await supabase
-          .from('profiles')
-          .select('avatar_url')
-          .eq('id', user.id)
-          .single();
-
-        if (data?.avatar_url && isMounted) {
-          setAvatarUrl(data.avatar_url);
-        }
-
-        // OPTIMIZADO: Crear y suscribir directo sin malabares de remover canales fantasmas
-        const channelName = `profile_updates_${user.id}`;
-        channel = supabase.channel(channelName);
-
-        channel
-          .on(
-            'postgres_changes',
-            {
-              event: 'UPDATE',
-              schema: 'public',
-              table: 'profiles',
-              filter: `id=eq.${user.id}`,
-            },
-            (payload: any) => {
-              if (isMounted && payload.new?.avatar_url) {
-                setAvatarUrl(payload.new.avatar_url);
-              }
-            }
-          )
-          .subscribe();
-          
-      } catch (error) {
-        console.error("Error en setupAuth:", error);
-      }
-    };
-
-    setupAuthAndProfile();
-
-    return () => {
-      isMounted = false;
-      if (channel) {
-        supabase.removeChannel(channel);
-      }
-    };
-  }, []);
+  // Consumimos el avatar que ya se mantiene actualizado en tiempo real de forma global
+  const { avatarUrl } = useAuth(); 
 
   return (
     <SafeAreaProvider>
@@ -158,11 +102,3 @@ export default function AppLayout() {
     </SafeAreaProvider>
   );
 }
-
-const styles = StyleSheet.create({
-  placeholderContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-});

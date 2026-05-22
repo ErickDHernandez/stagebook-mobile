@@ -32,38 +32,80 @@ export default function RootLayout() {
   const isDark = scheme === 'dark';
 
   // 2. ESCUCHA DE SESIÓN OPTIMIZADA (No bloqueante)
-  useEffect(() => {
-    // Buscamos el avatar en segundo plano sin detener la app
-    async function fetchUserProfile(userId: string) {
-      try {
-        const { data, error } = await supabase
-          .from('profiles')
-          .select('avatar_url')
-          .eq('id', userId)
-          .single();
-        
-        if (!error && data) {
-          setAvatarUrl(data.avatar_url);
-        }
-      } catch (e) {
-        console.log("Error trayendo perfil en Layout", e);
+// 2. ESCUCHA DE SESIÓN Y REALTIME OPTIMIZADA
+useEffect(() => {
+  let channel: any = null;
+
+  async function fetchUserProfile(userId: string) {
+    try {
+      const { data, error } = await supabase
+        .from('profiles')
+        .select('avatar_url')
+        .eq('id', userId)
+        .single();
+      
+      if (!error && data) {
+        setAvatarUrl(data.avatar_url);
       }
+    } catch (e) {
+      console.log("Error trayendo perfil en Layout", e);
+    }
+  }
+
+  const { data: authListener } = supabase.auth.onAuthStateChange((_event, currentSession) => {
+    setSession(currentSession);
+    setInitialized(true); 
+    
+    // 🧼 Limpieza preventiva de canal si cambia el usuario
+    if (channel) {
+      supabase.removeChannel(channel);
+      channel = null;
     }
 
-    const { data: authListener } = supabase.auth.onAuthStateChange((_event, currentSession) => {
-      setSession(currentSession);
-      // Marcamos como inicializado de inmediato para quitar el loading rápido
-      setInitialized(true); 
-      
-      if (currentSession?.user) {
-        fetchUserProfile(currentSession.user.id);
-      } else {
-        setAvatarUrl(null);
-      }
-    });
+    if (currentSession?.user) {
+      const userId = currentSession.user.id;
+      fetchUserProfile(userId);
 
-    return () => authListener.subscription.unsubscribe();
-  }, []);
+      // 💥 CONFIGURACIÓN CORRECTA DE REALTIME
+      const channelName = `global_profile_updates_${userId}`;
+      channel = supabase.channel(channelName);
+
+      // 1. Añadimos el listener primero
+      channel.on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'profiles',
+          filter: `id=eq.${userId}`,
+        },
+        (payload: any) => {
+          if (payload.new?.avatar_url) {
+            setAvatarUrl(payload.new.avatar_url);
+          }
+        }
+      );
+
+      // 2. Nos suscribimos al final de forma independiente
+      channel.subscribe((status: string) => {
+        if (status === 'SUBSCRIBED') {
+          console.log(`🚀 Realtime conectado globalmente para el usuario: ${userId}`);
+        }
+      });
+
+    } else {
+      setAvatarUrl(null);
+    }
+  });
+
+  // Limpieza total al desmontar el RootLayout
+  return () => {
+    authListener.subscription.unsubscribe();
+    if (channel) {
+      supabase.removeChannel(channel);
+    }
+  };
+}, []);
 
   // 3. REDIRECCIONES LIMPIAS (Sin setTimeout)
   useEffect(() => {
