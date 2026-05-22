@@ -44,12 +44,14 @@ export default function SettingsScreen() {
   const [isEditingName, setIsEditingName] = useState(false);
   const [isEditingBio, setIsEditingBio] = useState(false);
   const [isEditingUsername, setIsEditingUsername] = useState(false);
+  const [usernameError, setUsernameError] = useState<string | null>(null);
 
   // Estados para seguridad y acceso
   const [isEditingPassword, setIsEditingPassword] = useState(false);
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+
 
   // Estados para Notificaciones
   const [notifEnsayo, setNotifEnsayo] = useState(true);
@@ -168,7 +170,7 @@ async function uploadAvatar(fileUri: string) {
 
     const fileExt = fileUri.split('.').pop() || 'jpg';
     const fileName = `${userId}_${Date.now()}.${fileExt}`;
-    const filePath = `${fileName}`;
+    const filePath = `${userId}/${fileName}`;
 
     const { error: uploadError } = await supabase.storage
       .from('avatars')
@@ -201,8 +203,67 @@ async function uploadAvatar(fileUri: string) {
   }
 }
 
+async function handleRemoveAvatar() {
+  if (!userId) return;
+
+  try {
+    setLoading(true);
+
+    // 1. Actualizamos la base de datos para limpiar la URL del avatar
+    const { error: dbError } = await supabase
+      .from('profiles')
+      .update({ avatar_url: null })
+      .eq('id', userId);
+
+    if (dbError) throw dbError;
+
+    // 2. Intentamos limpiar su carpeta en el storage (con un try/catch interno para que no rompa el flujo si falla)
+    try {
+      const { data: files } = await supabase.storage.from('avatars').list(userId);
+      if (files && files.length > 0) {
+        const filesToDelete = files
+          .filter(f => f.name !== '.emptyFolderPlaceholder')
+          .map(f => `${userId}/${f.name}`);
+        
+        if (filesToDelete.length > 0) {
+          await supabase.storage.from('avatars').remove(filesToDelete);
+        }
+      }
+    } catch (storageErr) {
+      console.log("Aviso: No se pudieron borrar físicamente los archivos del storage:", storageErr);
+    }
+
+    // 3. Actualizamos el estado local de la UI
+    setAvatarUrl(null);
+
+    GlobalAlertRef.show({
+      title: 'Foto removida',
+      message: 'Tu foto de perfil ha sido eliminada por privacidad.',
+      type: 'success'
+    });
+
+  } catch (error: any) {
+    console.error("Error al quitar avatar:", error);
+    GlobalAlertRef.show({
+      title: 'Error',
+      message: 'Hubo un drama al intentar quitar la foto de perfil.',
+      type: 'error'
+    });
+  } finally {
+    setLoading(false);
+  }
+}
+
   async function updateProfile() {
     if (!userId) return;
+      if (/[A-Z\s]/.test(username)) {
+      GlobalAlertRef.show({
+        title: 'Formato incorrecto',
+        message: 'Por favor, corrige tu nombre de usuario (debe ser en minúsculas y sin espacios) antes de guardar.',
+        type: 'error'
+      });
+      return;
+    }
     try {
       setLoading(true);
       const updates = {
@@ -355,6 +416,19 @@ async function uploadAvatar(fileUri: string) {
     });
   };
 
+  const handleUsernameChange = (text: string) => {
+    setUsername(text);
+
+    // Validamos si contiene mayúsculas o espacios en blanco
+    const hasUppercaseOrSpaces = /[A-Z\s]/.test(text);
+
+    if (hasUppercaseOrSpaces) {
+      setUsernameError("Tu usuario tiene que ser en minúsculas y sin espacios.");
+    } else {
+      setUsernameError(null);
+    }
+  };
+
   async function handleToggleNotification(type: 'ensayo' | 'funcion' | 'evento', newValue: boolean) {
     if (type === 'ensayo') setNotifEnsayo(newValue);
     if (type === 'funcion') setNotifFuncion(newValue);
@@ -429,28 +503,46 @@ async function uploadAvatar(fileUri: string) {
             <MyText style={[styles.sectionLabel, {color: titles}]}>Ajustes de Perfil</MyText>
             <View style={[styles.cardContainer, { backgroundColor: cardBg }]}>
 
-              {/* Fila Username */}
-              <SettingRow label="Nombre de Usuario" onPress={() => setIsEditingUsername(!isEditingUsername)}>
-                {!isEditingUsername && <MyText style={{color: '#71717a'}}>{username ? `@${username}` : 'Configurar'}</MyText>}
-              </SettingRow>
-              {isEditingUsername && (
-                <View style={styles.usernameContainer}>
-                  <TextInput
-                    style={[styles.inputInline, { color: dynamicText, borderColor: titles, marginBottom: 5 }]}
-                    value={username}
-                    onChangeText={(text) => setUsername(text.toLowerCase().replace(/[^a-z0-9_.]/g, ''))}
-                    placeholder="ej: juan_perez"
-                    placeholderTextColor={placeholderText}
-                    autoCapitalize="none"
-                  />
-                  <View style={styles.alertNotice}>
-                    <MaterialCommunityIcons name="alert-circle-outline" size={16} color="#e11d48" style={{ marginRight: 6 }} />
-                    <MyText style={styles.alertText}>
-                      Tu username sirve para que te encuentren e inviten a nuevos proyectos teatrales.
-                    </MyText>
+                <SettingRow label="Nombre de Usuario" onPress={() => setIsEditingUsername(!isEditingUsername)}>
+                  {!isEditingUsername && <MyText style={{color: '#71717a'}}>{username ? `@${username}` : 'Configurar'}</MyText>}
+                </SettingRow>
+                {isEditingUsername && (
+                  <View style={styles.usernameContainer}>
+                    <TextInput
+                      style={[
+                        styles.inputInline, 
+                        { 
+                          color: dynamicText, 
+                          borderColor: usernameError ? '#e11d48' : titles, 
+                          marginBottom: 5 
+                        }
+                      ]}
+                      value={username}
+                      onChangeText={handleUsernameChange} 
+                      placeholder="ej: juan_perez"
+                      placeholderTextColor={placeholderText}
+                      autoCapitalize="none"
+                    />
+                    
+                    {/* Mensaje dinámico de Error */}
+                    {usernameError ? (
+                      <View style={styles.alertNotice}>
+                        <MaterialCommunityIcons name="alert-circle" size={16} color="#e11d48" style={{ marginRight: 6 }} />
+                        <MyText style={[styles.alertText, { color: '#e11d48', fontWeight: '600' }]}>
+                          {usernameError}
+                        </MyText>
+                      </View>
+                    ) : (
+                      /* Aviso informativo por defecto si todo está bien */
+                      <View style={styles.alertNotice}>
+                        <MaterialCommunityIcons name="alert-circle-outline" size={16} color="#71717a" style={{ marginRight: 6 }} />
+                        <MyText style={styles.alertText}>
+                          Tu username sirve para que te encuentren e inviten a nuevos proyectos teatrales.
+                        </MyText>
+                      </View>
+                    )}
                   </View>
-                </View>
-              )}
+                )}
               
               {/* Fila Nombre */}
               <SettingRow label="Cambiar Nombre" onPress={() => setIsEditingName(!isEditingName)}>
@@ -482,13 +574,46 @@ async function uploadAvatar(fileUri: string) {
               )}
 
               {/* Fila Foto de Perfil */}
-              <SettingRow label="Cambiar foto de perfil" onPress={handlePickImage}>
-                {avatarUrl ? (
-                  <Image source={{ uri: avatarUrl }} style={styles.miniAvatar} />
-                ) : (
-                  <Logo width={30} style={styles.miniAvatarLogo} />
-                )}
-              </SettingRow>
+              <View style={[styles.rowItem, { paddingVertical: 8 }]}>
+                  <TouchableOpacity 
+                    onPress={handlePickImage} 
+                    style={{ flex: 1, flexDirection: 'row', alignItems: 'center' }}
+                  >
+                    <MaterialCommunityIcons name="image-outline" size={20} color="#52525b" style={{ marginRight: 12 }} />
+                    <MyText style={[styles.rowText, { color: dynamicText }]}>Foto de perfil</MyText>
+                  </TouchableOpacity>
+
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 15 }}>
+                  {avatarUrl ? (
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                      <TouchableOpacity
+                        onPress={() => {
+                          GlobalAlertRef.show({
+                            title: '¿Quitar foto?',
+                            message: 'Tu foto actual se eliminará del camerino.',
+                            type: 'warning',
+                            buttons: [
+                              { text: 'Cancelar', style: 'cancel' as const },
+                              { text: 'Eliminar', style: 'destructive' as const, onPress: handleRemoveAvatar }
+                            ]
+                          });
+                        }}
+                        style={{ padding: 6 }}
+                    >
+                      <MaterialCommunityIcons name="trash-can-outline" size={22} color="#e11d48" />
+                    </TouchableOpacity>
+
+                    <TouchableOpacity onPress={handlePickImage}>
+                      <Image source={{ uri: avatarUrl }} style={styles.miniAvatar} />
+                    </TouchableOpacity>
+                  </View>
+                  ) : (
+                  <TouchableOpacity onPress={handlePickImage}>
+                    <Logo width={30} style={styles.miniAvatarLogo} />
+                  </TouchableOpacity>
+                  )}
+              </View>
+            </View>
             </View>
           </View>
 
