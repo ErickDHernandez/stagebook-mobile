@@ -1,7 +1,6 @@
 import Logo from '@/src/components/Logo2';
 import { supabase } from '@/src/lib/supabase';
 import { Ionicons } from '@expo/vector-icons';
-import { useIsFocused } from '@react-navigation/native'; // <-- IMPORTANTE: Para detectar re-enfoque
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
@@ -15,7 +14,6 @@ interface HeaderProps {
 export const Header: React.FC<HeaderProps> = ({ avatarUrl: initialAvatarUrl }) => {
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const isFocused = useIsFocused(); // Ya lo tienes importado para las notificaciones
 
   const scheme = useColorScheme();
   const isDark = scheme === 'dark';
@@ -28,43 +26,103 @@ export const Header: React.FC<HeaderProps> = ({ avatarUrl: initialAvatarUrl }) =
     ? require('../../assets/images/LogoEditado.png')
     : require('../../assets/images/logo.png');
 
+  const [userId, setUserId] = useState<string | null>(null);
   const [hasNotifications, setHasNotifications] = useState(false);
-  
-  // 1. Creamos un estado local para el Avatar que hereda el valor inicial
   const [currentAvatarUrl, setCurrentAvatarUrl] = useState<string | null>(initialAvatarUrl);
 
-  // 2. Efecto para escuchar si la pantalla se enfoca y traer el avatar más fresco de Supabase
-  useEffect(() => {
-    async function fetchFreshAvatar() {
-      try {
-        const { data: { user } } = await supabase.auth.getUser();
-        if (!user) return;
+ // 1. EFECTO ULTRA-RÁPIDO: Solo para obtener el ID y el conteo inicial de alertas
+useEffect(() => {
+  let isMounted = true;
 
-        const { data, error } = await supabase
-          .from('profiles')
-          .select('avatar_url')
-          .eq('id', user.id)
-          .single();
-
-        if (error) throw error;
-
-        if (data && data.avatar_url) {
-          setCurrentAvatarUrl(data.avatar_url);
-        }
-      } catch (err) {
-        console.log("Error al refrescar el avatar en el Header:", err);
+  async function fetchInitialData() {
+    try {
+      // Intentamos usar la sesión actual que es mucho más rápida que getUser() completo
+      const { data: { session } } = await supabase.auth.getSession();
+      const user = session?.user;
+      
+      if (!user && isMounted) {
+        // Fallback seguro si la sesión no ha cargado
+        const { data: { user: freshUser } } = await supabase.auth.getUser();
+        if (freshUser && isMounted) setUserId(freshUser.id);
+        return;
       }
-    }
 
-    if (isFocused) {
-      fetchFreshAvatar();
-    }
-  }, [isFocused]);
+      if (!user || !isMounted) return;
+      setUserId(user.id);
 
-  // También actualizamos el estado interno si la prop cambia directamente
-  useEffect(() => {
-    setCurrentAvatarUrl(initialAvatarUrl);
-  }, [initialAvatarUrl]); // <-- Agregamos isFocused aquí para que el efecto se reinicie al volver
+      // ⚡ OPTIMIZACIÓN: Quitamos la consulta del perfil aquí. 
+      // Si ya tenemos 'initialAvatarUrl', no necesitamos volver a pedirlo a la DB en el arranque.
+      const { count } = await supabase
+        .from('notifications')
+        .select('*', { count: 'exact', head: true })
+        .eq('user_id', user.id)
+        .eq('is_read', false);
+
+      if (isMounted) {
+        setHasNotifications(count ? count > 0 : false);
+      }
+    } catch (err) {
+      console.log("Error veloz de carga inicial:", err);
+    }
+  }
+
+  fetchInitialData();
+  return () => { isMounted = false; };
+}, []);
+
+// 2. EFECTO EN TIEMPO REAL (Aislado y único por render)
+useEffect(() => {
+  if (!userId) return;
+
+  let isMounted = true;
+  const uniqueRenderId = Date.now();
+  const channelName = `header_realtime_${userId}_${uniqueRenderId}`;
+
+  const realtimeChannel = supabase
+    .channel(channelName)
+    .on(
+      'postgres_changes',
+      { event: 'UPDATE', schema: 'public', table: 'profiles', filter: `id=eq.${userId}` },
+      (payload) => {
+        // Si el usuario cambia su foto en otra pantalla, aquí se actualiza en tiempo real de inmediato
+        if (isMounted && payload.new && 'avatar_url' in payload.new) {
+          setCurrentAvatarUrl(payload.new.avatar_url);
+        }
+      }
+    )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'notifications', filter: `user_id=eq.${userId}` },
+      async () => {
+        if (!isMounted) return;
+        const { count: freshCount } = await supabase
+          .from('notifications')
+          .select('*', { count: 'exact', head: true })
+          .eq('user_id', userId)
+          .eq('is_read', false);
+
+        if (isMounted) {
+          setHasNotifications(freshCount ? freshCount > 0 : false);
+        }
+      }
+    );
+
+  realtimeChannel.subscribe((status) => {
+    if (!isMounted && status === 'SUBSCRIBED') {
+      supabase.removeChannel(realtimeChannel);
+    }
+  });
+
+  return () => {
+    isMounted = false;
+    supabase.removeChannel(realtimeChannel);
+  };
+}, [userId]);
+
+// 3. Sincronizar si el componente padre cambia la prop externamente
+useEffect(() => {
+  setCurrentAvatarUrl(initialAvatarUrl);
+}, [initialAvatarUrl]);
 
   return (
     <LinearGradient
@@ -77,7 +135,7 @@ export const Header: React.FC<HeaderProps> = ({ avatarUrl: initialAvatarUrl }) =
         <Image source={logoSource} style={styles.logo} resizeMode="contain" />
         <View style={styles.brandContainer}>
           <Text style={styles.brandStage}>Stage</Text>
-          <Text style={[styles.brandBook, {color: book}]}>Book</Text>
+          <Text style={[styles.brandBook, { color: book }]}>Book</Text>
         </View>
       </View>
 
@@ -95,16 +153,16 @@ export const Header: React.FC<HeaderProps> = ({ avatarUrl: initialAvatarUrl }) =
           {hasNotifications && <View style={styles.badge} />}
         </TouchableOpacity>
         
-<TouchableOpacity onPress={() => router.push('/perfilScreen')} activeOpacity={0.7}>
-  {currentAvatarUrl ? (
-    <Image 
-      source={{ uri: currentAvatarUrl }} 
-      style={styles.avatar} 
-    />
-  ) : (
-    <Logo width={36} style={styles.miniAvatarLogo} />
-  )}
-</TouchableOpacity>
+        <TouchableOpacity onPress={() => router.push('/perfilScreen')} activeOpacity={0.7}>
+          {currentAvatarUrl ? (
+            <Image 
+              source={{ uri: currentAvatarUrl }} 
+              style={styles.avatar} 
+            />
+          ) : (
+            <Logo width={36} style={styles.miniAvatarLogo} />
+          )}
+        </TouchableOpacity>
       </View>
     </LinearGradient>
   );

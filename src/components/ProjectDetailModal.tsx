@@ -9,12 +9,13 @@ import {
   StyleSheet,
   Text,
   TouchableOpacity,
-  View
+  View,
 } from 'react-native';
 import {
   CalendarDaysIcon,
   InformationCircleIcon
 } from "react-native-heroicons/outline";
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { supabase } from "../lib/supabase";
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
@@ -24,23 +25,32 @@ interface ProjectDetailModalProps {
   onClose: () => void;
   project: any;
   isDark: boolean;
+  currentUserId: string | undefined;
 }
 
-export const ProjectDetailModal = ({ visible, onClose, project, isDark }: ProjectDetailModalProps) => {
+export const ProjectDetailModal = ({ visible, onClose, project, isDark, currentUserId  }: ProjectDetailModalProps) => {
   if (!project) return null;
 
   const themeColor = project.theme_color || '#7C3AED';
   const textColor = isDark ? '#ded1b8' : '#18181b';
   const bgColor = isDark ? '#1e1e1e' : '#FFFFFF';
 
-  // --- LÓGICA DE ELIMINACIÓN ---
   const handleEliminar = () => {
-   GlobalAlertRef.show({
-      title: "Eliminar Producción",
-      message:`¿Estás seguro de que quieres borrar "${project.title}"? Esta acción no se puede deshacer.`,
+    // Protección de seguridad en el botón por si acaso
+    if (!project.isOwner) {
+      GlobalAlertRef.show({
+        title: "Acceso Denegado",
+        message: "Solo el director/fundador original puede eliminar esta producción.",
+        type: "error",
+      });
+      return;
+    }
+
+    GlobalAlertRef.show({
+      title: "ELIMINAR PRODUCCIÓN",
+      message: `¿Estás seguro de que quieres borrar "${project.title}"? Esta acción eliminará permanentemente la obra, sus personajes y eventos agendados.`,
       type: 'warning',
-      buttons: 
-      [
+      buttons: [
         { text: "Cancelar", style: "cancel" },
         { 
           text: "ELIMINAR", 
@@ -54,8 +64,8 @@ export const ProjectDetailModal = ({ visible, onClose, project, isDark }: Projec
             if (error) {
               GlobalAlertRef.show({
                 title: "Error", 
-                message: "No se pudo eliminar la producción."
-            });
+                message: "No se pudo eliminar la producción de la base de datos."
+              });
             } else {
               onClose(); 
             }
@@ -65,13 +75,25 @@ export const ProjectDetailModal = ({ visible, onClose, project, isDark }: Projec
     });
   };
 
-const handleEditar = () => {
-  onClose();
-  router.push({
-    pathname: "/new-project", 
-    params: { editingId: project.id }
-  });
-};
+  // --- LÓGICA DE EDICIÓN ---
+  const handleEditar = () => {
+    // Usamos la propiedad que ya viene calculada desde el Home de forma segura
+    if (!project.isOwner) {
+      GlobalAlertRef.show({
+        title: "Acceso Denegado",
+        message: "Solo el director original de esta producción puede realizar modificaciones.",
+        type: "error",
+      });
+      return;
+    }
+
+    // Si pasa la prueba, redirigimos limpiamente al formulario de edición
+    onClose();
+    router.push({
+      pathname: "/new-project", 
+      params: { editingId: project.id }
+    });
+  };
 
   return (
     <Modal visible={visible} animationType="slide" transparent={true}>
@@ -93,9 +115,9 @@ const handleEditar = () => {
               <View style={styles.roleMainRow}>
                 <View style={[styles.iconBox, { backgroundColor: themeColor }]}>
                     <MaterialCommunityIcons 
-                    name={project.isActor ? "theater" : "account-settings"} 
-                    size={28} 
-                    color="white" 
+                      name={project.isActor ? "theater" : "account-settings"} 
+                      size={28} 
+                      color="white" 
                     />
                 </View>
                 <View>
@@ -135,36 +157,46 @@ const handleEditar = () => {
                 {project.description || "Sin descripción disponible para este proyecto activo."}
               </Text>
             </View>
-        {/* --- NUEVA SECCIÓN DE ACCIONES --- */}
-            <View style={styles.actionSection}>
-                <Text style={[styles.label, { color: themeColor }]}>Gestión de Producción</Text>
-                
-                <View style={styles.actionButtonsRow}>
+
+           {/* --- SECCIÓN DE ACCIONES (SOLO VISIBLE PARA EL DIRECTOR) --- */}
+              {project.isOwner && (
+                <View style={styles.actionSection}>
+                  <Text style={[styles.label, { color: themeColor }]}>Gestión de Producción</Text>
+                  
+                  <View style={styles.actionButtonsRow}>
                     <TouchableOpacity 
-                        style={[styles.btnAction, { borderColor: themeColor }]} 
-                        onPress={handleEditar}
+                      style={[styles.btnAction, { borderColor: themeColor }]} 
+                      onPress={handleEditar}
                     >
-                        <MaterialCommunityIcons name="pencil-outline" size={20} color={textColor} />
-                        <Text style={[styles.btnText, { color: textColor }]}>EDITAR</Text>
+                      <MaterialCommunityIcons name="pencil-outline" size={20} color={textColor} />
+                      <Text style={[styles.btnText, { color: textColor }]}>EDITAR</Text>
                     </TouchableOpacity>
 
                     <TouchableOpacity 
-                        style={[styles.btnAction, { borderColor: '#ef4444' }]} 
-                        onPress={handleEliminar}
+                      style={[styles.btnAction, { borderColor: '#ef4444' }]} 
+                      onPress={handleEliminar}
                     >
-                        <MaterialCommunityIcons name="trash-can-outline" size={20} color="#ef4444" />
-                        <Text style={[styles.btnText, { color: '#ef4444' }]}>BORRAR</Text>
+                      <MaterialCommunityIcons name="trash-can-outline" size={20} color="#ef4444" />
+                      <Text style={[styles.btnText, { color: '#ef4444' }]}>BORRAR</Text>
                     </TouchableOpacity>
+                  </View>
                 </View>
-            </View>
+              )}
           </ScrollView>
 
-          <TouchableOpacity 
-            style={[styles.primaryActionBtn, { backgroundColor: themeColor }]}
-            onPress={onClose}
-          >
-            <Text style={styles.primaryActionText}>Cerrar Detalles</Text>
-          </TouchableOpacity>
+          {/* SOLUCIÓN: Envolvemos el botón inferior en el SafeAreaView con edge bottom.
+            De esta manera, el fondo del modal se expande hasta el final de la pantalla,
+            pero el botón se empuja hacia arriba lo necesario para no chocar con las barras nativas.
+          */}
+          <SafeAreaView edges={['bottom']} style={styles.safeButtonContainer}>
+            <TouchableOpacity 
+              style={[styles.primaryActionBtn, { backgroundColor: themeColor }]}
+              onPress={onClose}
+            >
+              <Text style={styles.primaryActionText}>Cerrar Detalles</Text>
+            </TouchableOpacity>
+          </SafeAreaView>
+
         </View>
       </View>
     </Modal>
@@ -172,12 +204,17 @@ const handleEditar = () => {
 };
 
 const styles = StyleSheet.create({
-  modalFullOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.8)', justifyContent: 'flex-end' },
+  modalFullOverlay: { 
+    flex: 1, 
+    backgroundColor: 'rgba(0,0,0,0.8)', 
+    justifyContent: 'flex-end' 
+  },
   detailContent: { 
-    height: SCREEN_HEIGHT * 0.8, 
+    maxHeight: SCREEN_HEIGHT * 0.85, // Cambiado a maxHeight para ser más responsivo
     borderTopLeftRadius: 32, 
     borderTopRightRadius: 32, 
-    padding: 24,
+    paddingHorizontal: 24,
+    paddingTop: 24,
     shadowColor: "#000",
     shadowOffset: { width: 0, height: -4 },
     shadowOpacity: 0.25,
@@ -185,9 +222,8 @@ const styles = StyleSheet.create({
     elevation: 20
   },
   detailHeader: { flexDirection: 'row', alignItems: 'center', paddingBottom: 16, borderBottomWidth: 3, marginBottom: 20 },
-  closeBtn: { marginRight: 12 },
   detailTitle: { fontSize: 30, fontWeight: 'bold', flex: 1, textTransform: 'uppercase', letterSpacing: 0.5 },
-  detailScroll: { paddingBottom: 30 },
+  detailScroll: { paddingBottom: 20 },
   highlightSection: { padding: 20, borderRadius: 20, marginBottom: 24, borderWidth: 1, borderColor: 'rgba(255,255,255,0.05)' },
   label: { fontSize: 11, fontWeight: '900', letterSpacing: 1.2, marginBottom: 12, textTransform: 'uppercase' },
   roleMainRow: { flexDirection: 'row', alignItems: 'center', gap: 16 },
@@ -200,7 +236,15 @@ const styles = StyleSheet.create({
   infoValue: { fontSize: 15, fontWeight: '600' },
   descriptionBox: { paddingVertical: 15 },
   descriptionText: { fontSize: 15, lineHeight: 24, opacity: 0.85 },
-  primaryActionBtn: { paddingVertical: 16, borderRadius: 16, alignItems: 'center', marginTop: 'auto' },
+  safeButtonContainer: {
+    paddingBottom: 12, // Un colchón extra de diseño
+    paddingTop: 8,
+  },
+  primaryActionBtn: { 
+    paddingVertical: 16, 
+    borderRadius: 16, 
+    alignItems: 'center',
+  },
   primaryActionText: { color: '#fff', fontWeight: '800', fontSize: 16, textTransform: 'uppercase' },
   actionSection: {
     marginTop: 20,

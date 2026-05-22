@@ -3,7 +3,7 @@ import { ProjectDetailModal } from "@/src/components/ProjectDetailModal";
 import { MyText } from "@/src/components/ThemedText";
 import Typewriter from "@/src/components/Typewriter";
 import { supabase } from "@/src/lib/supabase";
-import { EventoCalculado, ProjectSummary } from '@/src/types';
+import { ProjectSummary } from '@/src/types';
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { useNavigation } from '@react-navigation/native';
@@ -11,6 +11,7 @@ import { useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Animated,
+  KeyboardAvoidingView,
   Modal,
   Platform,
   RefreshControl,
@@ -32,17 +33,20 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 export default function ActiveSummaryScreen() {
-  const [eventosProximos, setEventosProximos] = useState<EventoCalculado[]>([]);
+  const [eventosProximos, setEventosProximos] = useState<any[]>([]);
   const navigation = useNavigation<any>();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const scheme = useColorScheme();
   const isDark = scheme === 'dark';
+  const fechaTemporalRef = useRef<Date | null>(null);
+  const [sessionUser, setSessionUser] = useState<string | undefined>(undefined);
+
 
   // Modales existentes
   const [selectedProject, setSelectedProject] = useState<any>(null);
   const [isModalVisible, setIsModalVisible] = useState(false);
-  const [proyectosPlegados, setProyectosPlegados] = useState(true);
+  const [proyectosPlegados, setProyectosPlegados] = useState(false);
 
   // Nuevos estados para el Modal de Creación (Ensayo / Evento)
   const [isCreateModalVisible, setIsCreateModalVisible] = useState(false);
@@ -63,7 +67,6 @@ export default function ActiveSummaryScreen() {
   const [refreshing, setRefreshing] = useState(false);
   
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
-  // 🆕 Filtrará solo los proyectos creados por el usuario actual
   const [myOwnedProjects, setMyOwnedProjects] = useState<ProjectSummary[]>([]);
 
   const [showActions, setShowActions] = useState(false);
@@ -110,6 +113,9 @@ export default function ActiveSummaryScreen() {
           const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
           const countdownText = diffDays === 0 ? "HOY" : `Faltan ${diffDays} días`;
 
+          const horaDisplay = proyecto.tentative_time ? `${proyecto.tentative_time} hrs` : 'Durante el día';
+          const lugarDisplay = proyecto.location || 'Teatro asignado';
+
           listaEventos.push({
             id: `${proyecto.id}-${fechaEvento.getTime()}`,
             projectTitle: proyecto.title,
@@ -117,6 +123,8 @@ export default function ActiveSummaryScreen() {
             dateDisplay: fechaEvento.toLocaleDateString('es-ES', { 
               weekday: 'long', day: 'numeric', month: 'long' 
             }),
+            timeDisplay: horaDisplay, 
+            location: lugarDisplay,  
             countdown: countdownText,
             color: proyecto.theme_color,
             rawDate: fechaEvento.getTime()
@@ -125,7 +133,7 @@ export default function ActiveSummaryScreen() {
       }
     });
 
-    // 2. 🆕 Inyectar los Ensayos y Eventos personalizados guardados en Supabase
+    // 2. Inyectar los Ensayos y Eventos personalizados guardados en Supabase
     dbEvents.forEach(evt => {
       const fechaEvt = new Date(evt.date_time);
       if (fechaEvt < hoy) return; // Omitir pasados
@@ -135,14 +143,17 @@ export default function ActiveSummaryScreen() {
       const countdownText = diffDays === 0 ? "HOY" : `Faltan ${diffDays} días`;
       
       const proj = proyectos.find(p => p.id === evt.project_id);
+      const horaCompleta = fechaEvt.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
 
       listaEventos.push({
         id: evt.id,
         projectTitle: proj ? proj.title : 'Proyecto Desconocido',
         type: evt.type === 'ensayo' ? 'Ensayo' : 'Evento',
         dateDisplay: fechaEvt.toLocaleDateString('es-ES', { 
-          weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit'
+          weekday: 'long', day: 'numeric', month: 'long'
         }),
+        timeDisplay: `${horaCompleta} hrs`,
+        location: evt.location || 'No especificada', 
         countdown: countdownText,
         color: proj ? proj.theme_color : '#7C3AED',
         rawDate: fechaEvt.getTime()
@@ -153,79 +164,71 @@ export default function ActiveSummaryScreen() {
     setEventosProximos(listaEventos);
   }, []);
 
-  // 1. FUNCIÓN MAESTRA PARA ENVIAR A EXPO (Soporta múltiples tokens en bloque)
-async function enviarNotificacionAExpo(tokens: string[], titulo: string, cuerpo: string) {
-  if (tokens.length === 0) return;
-  try {
-    const mensajes = tokens.map(token => ({
-      to: token,
-      title: titulo,
-      body: cuerpo,
-      sound: 'default',
-      badge: 1
-    }));
+  async function enviarNotificacionAExpo(tokens: string[], titulo: string, cuerpo: string) {
+    if (tokens.length === 0) return;
+    try {
+      const mensajes = tokens.map(token => ({
+        to: token,
+        title: titulo,
+        body: cuerpo,
+        sound: 'default',
+        badge: 1
+      }));
 
-    await fetch('https://exp.host/--/api/v2/push/send', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json',
-        'Accept-encoding': 'gzip, deflate',
-      },
-      body: JSON.stringify(mensajes),
-    });
-    console.log(`🚀 Disparo autónomo enviado con éxito a ${tokens.length} dispositivos.`);
-  } catch (error) {
-    console.error('Error de red al conectar con Expo:', error);
-  }
-}
-
-// 2. FUNCIÓN INTELIGENTE PARA GENERAR EL TEXTO PERSONALIZADO ("hoy", "mañana" y la hora)
-function generarMensajePersonalizado(tipo: 'ensayo' | 'evento', fechaString: string, tituloEvento: string): { titulo: string; cuerpo: string } {
-  const fechaEvento = new Date(fechaString);
-  const hoy = new Date();
-  const mañana = new Date();
-  mañana.setDate(hoy.getDate() + 1);
-
-  // Determinar si es Hoy, Mañana o una fecha posterior
-  let temporalidad = 'el';
-  if (fechaEvento.toDateString() === hoy.toDateString()) {
-    temporalidad = 'hoy';
-  } else if (fechaEvento.toDateString() === mañana.toDateString()) {
-    temporalidad = 'mañana';
+      await fetch('https://exp.host/--/api/v2/push/send', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+          'Accept-encoding': 'gzip, deflate',
+        },
+        body: JSON.stringify(mensajes),
+      });
+    } catch (error) {
+      console.error('Error Push:', error);
+    }
   }
 
-  // Extraer y formatear la hora (Ej: 18:30)
-  const horas = fechaEvento.getHours().toString().padStart(2, '0');
-  const minutos = fechaEvento.getMinutes().toString().padStart(2, '0');
-  const horaFormateada = `${horas}:${minutos}`;
+  function generarMensajePersonalizado(tipo: 'ensayo' | 'evento', fechaString: string, tituloEvento: string): { titulo: string; cuerpo: string } {
+    const fechaEvento = new Date(fechaString);
+    const hoy = new Date();
+    const mañana = new Date();
+    mañana.setDate(hoy.getDate() + 1);
 
-  // Personalizar el título según el tipo
-  const tipoTexto = tipo === 'ensayo' ? 'Ensayo agendado' : 'Nuevo Evento';
-  const titulo = `¡${tipoTexto}! 🎬`;
+    let temporalidad = 'el';
+    if (fechaEvento.toDateString() === hoy.toDateString()) {
+      temporalidad = 'hoy';
+    } else if (fechaEvento.toDateString() === mañana.toDateString()) {
+      temporalidad = 'mañana';
+    }
 
-  // Construir el cuerpo exacto que querías
-  let cuerpo = '';
-  if (temporalidad === 'hoy' || temporalidad === 'mañana') {
-    cuerpo = `Recuerda que tienes ${tipo === 'ensayo' ? 'ensayo' : 'un evento'} ("${tituloEvento}") ${temporalidad} a las ${horaFormateada}.`;
-  } else {
-    // Respaldo por si agendan un evento para la próxima semana
-    const opciones: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short' };
-    const fechaCorta = fechaEvento.toLocaleDateString('es-MX', opciones);
-    cuerpo = `Tienes ${tipo === 'ensayo' ? 'ensayo' : 'un evento'} ("${tituloEvento}") el ${fechaCorta} a las ${horaFormateada}.`;
+    const horas = fechaEvento.getHours().toString().padStart(2, '0');
+    const minutos = fechaEvento.getMinutes().toString().padStart(2, '0');
+    const horaFormateada = `${horas}:${minutos}`;
+
+    const tipoTexto = tipo === 'ensayo' ? 'Ensayo agendado' : 'Nuevo Evento';
+    const titulo = `¡${tipoTexto}! 🎬`;
+
+    let cuerpo = '';
+    if (temporalidad === 'hoy' || temporalidad === 'mañana') {
+      cuerpo = `Recuerda que tienes ${tipo === 'ensayo' ? 'ensayo' : 'un evento'} ("${tituloEvento}") ${temporalidad} a las ${horaFormateada}.`;
+    } else {
+      const opciones: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short' };
+      const fechaCorta = fechaEvento.toLocaleDateString('es-MX', opciones);
+      cuerpo = `Tienes ${tipo === 'ensayo' ? 'ensayo' : 'un evento'} ("${tituloEvento}") el ${fechaCorta} a las ${horaFormateada}.`;
+    }
+
+    return { titulo, cuerpo };
   }
-
-  return { titulo, cuerpo };
-}
 
   const fetchData = async () => {
     try {
       setLoading(true);
       const { data: { user }, error: authError } = await supabase.auth.getUser();
       if (authError || !user) return;
+      setSessionUser(user.id);
 
-      const { error: rpcError } = await supabase.rpc('desactivar_proyectos_vencidos');
-      if (rpcError) console.error("Error al ejecutar el rpc de desactivación:", rpcError);
+      await supabase.rpc('desactivar_proyectos_vencidos');
 
       const [invsResult, charsResult] = await Promise.all([
         supabase.from('project_invitations').select('project_id, role').eq('receiver_id', user.id).eq('status', 'accepted'),
@@ -263,27 +266,20 @@ function generarMensajePersonalizado(tipo: 'ensayo' | 'evento', fechaString: str
             charactersCount: p.project_characters?.length || 0,
             myRole: userRole,
             isActor: !!character,
-            isOwner, // Guardamos flag si es dueño
+            isOwner,
             theme_color: p.theme_color || '#7C3AED'
           };
         });
 
         const proyectosActivos = transformed.filter(p => p.status === 'Activo');
         setProjects(proyectosActivos);
+        setMyOwnedProjects(proyectosActivos.filter(p => p.isOwner === true));
 
-        // Filtrar solo donde el usuario actual es Fundador/Creador
-        const owned = proyectosActivos.filter(p => p.isOwner === true);
-        setMyOwnedProjects(owned);
-
-        // 🆕 Traer los Ensayos/Eventos guardados en Supabase
-        const { data: dbEvents, error: eventsError } = await supabase
-          .from('project_events')
-          .select('*');
-
+        const { data: dbEvents } = await supabase.from('project_events').select('*');
         calcularProximosEventos(proyectosActivos, dbEvents || []);
       }
     } catch (e) {
-      console.error("Error en fetchData:", e);
+      console.error(e);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -301,22 +297,17 @@ function generarMensajePersonalizado(tipo: 'ensayo' | 'evento', fechaString: str
 
   const toggleMenu = () => {
     const toValue = showActions ? 0 : 1;
-    Animated.spring(animation, {
-      toValue,
-      friction: 6,
-      useNativeDriver: true,
-    }).start();
+    Animated.spring(animation, { toValue, friction: 6, useNativeDriver: true }).start();
     setShowActions(!showActions);
   };
 
   const openCreateModal = (type: 'ensayo' | 'evento') => {
     toggleMenu();
     setCreateModalType(type);
-    // Reiniciar formulario y auto-seleccionar el primer proyecto si existe uno solo
     setFormData({ 
       projectId: myOwnedProjects.length === 1 ? myOwnedProjects[0].id : '', 
       title: '', 
-      date: new Date().toISOString(), // Temp placeholder fecha actual
+      date: new Date().toISOString(), 
       location: '', 
       description: '' 
     }); 
@@ -324,203 +315,135 @@ function generarMensajePersonalizado(tipo: 'ensayo' | 'evento', fechaString: str
     setIsCreateModalVisible(true);
   };
 
-  //  GUARDAR EN SUPABASE
   const handleSaveCreate = async () => {
-    if (!formData.projectId) {
-        GlobalAlertRef.show({
-          title: 'Campos incompletos',
-          message: 'Debes seleccionar un proyecto activo tuyo para asociarlo.',
-          type: 'error'
-        });
-      return;
-    }
-    if (!formData.title || !formData.date) {
-         GlobalAlertRef.show({
-          title: 'Campos incompletos',
-          message: 'Por favor ingresa un título y una fecha.',
-          type: 'error'
-        });
+    if (!formData.projectId || !formData.title || !formData.date) {
+      GlobalAlertRef.show({ title: 'Campos incompletos', message: 'Por favor, llena los campos obligatorios.', type: 'error' });
       return;
     }
 
     try {
       setLoading(true);
       const { data: { user } } = await supabase.auth.getUser();
-
       const fechaISO = new Date(formData.date).toISOString();
 
-      const { error } = await supabase
-        .from('project_events')
-        .insert([{
-          project_id: formData.projectId,
-          title: formData.title,
-          type: createModalType,
-          date_time: fechaISO, // Convertir a formato ISO
-          location: formData.location,
-          description: formData.description,
-          created_by: user?.id
-        }]);
+      const { error } = await supabase.from('project_events').insert([{
+        project_id: formData.projectId,
+        title: formData.title,
+        type: createModalType,
+        date_time: fechaISO,
+        location: formData.location,
+        description: formData.description,
+        created_by: user?.id
+      }]);
 
       if (error) throw error;
 
       setIsCreateModalVisible(false);
-         GlobalAlertRef.show({
-          title: '¡ÉXITO!',
-          message: `${createModalType === 'ensayo' ? 'Ensayo agendado' : 'Evento creado'} correctamente.`,
-          type: 'success'
-        });
-      fetchData(); // Recargar datos y mandar a llamar las notificaciones
+      GlobalAlertRef.show({ title: '¡ÉXITO!', message: 'Guardado correctamente.', type: 'success' });
+      fetchData();
 
-try {
-      // Paso 1: Buscar los IDs de los usuarios en la tabla intermedia REAL: 'production_team'
-      const { data: equipo, error: equipoError } = await supabase
-        .from('production_team') 
-        .select('user_id')
-        .eq('project_id', formData.projectId);
-
-      // Si hay miembros en el equipo de producción
+      const { data: equipo } = await supabase.from('production_team').select('user_id').eq('project_id', formData.projectId);
       if (equipo && equipo.length > 0) {
-        const idsMiembros = equipo
-          .map(m => m.user_id)
-          .filter(id => id !== user?.id); // Quitar el ID del director/creador actual para que no se autonotifique
-
+        const idsMiembros = equipo.map(m => m.user_id).filter(id => id !== user?.id);
         if (idsMiembros.length > 0) {
-          // Paso 2: Ir a la tabla 'profiles' a traer los push_token de esos miembros
-          const { data: perfiles } = await supabase
-            .from('profiles')
-            .select('push_token')
-            .in('id', idsMiembros); // Trae todos los perfiles de los involucrados
-
+          const { data: perfiles } = await supabase.from('profiles').select('push_token').in('id', idsMiembros);
           if (perfiles) {
-            // Filtramos únicamente los usuarios que tengan un token generado y válido
-            const tokensValidos = perfiles
-              .map(p => p.push_token)
-              .filter(token => token !== null && token !== undefined && token !== '');
-
-            // Paso 3: Lanzar el disparo en la nube de Expo
+            const tokensValidos = perfiles.map(p => p.push_token).filter(t => t);
             if (tokensValidos.length > 0) {
-              const { titulo, cuerpo } = generarMensajePersonalizado(
-                  createModalType, // 'ensayo' o 'evento'
-                  formData.date,   // La fecha/hora cruda seleccionada en el modal
-                  formData.title   // El nombre del ensayo
-                );
-
+              const { titulo, cuerpo } = generarMensajePersonalizado(createModalType, formData.date, formData.title);
               await enviarNotificacionAExpo(tokensValidos, titulo, cuerpo);
-
             }
           }
         }
       }
-    } catch (pushErr) {
-      // Catch secundario para que un fallo de red en la notificación no rompa la experiencia de guardado
-      console.error('Error silencioso al procesar el envío push:', pushErr);
-    }
-
-    } catch (err: any) {
+    } catch (err) {
       console.error(err);
-        GlobalAlertRef.show({
-          title: 'Error',
-          message: 'No se pudo guardar en la base de datos: ',
-          type: 'error'
-        });
     } finally {
       setLoading(false);
     }
   };
 
-  // Función rápida para mostrar la fecha elegida de forma amigable en el botón
-const formatVisualDate = (dateString: string) => {
-  if (!dateString) return "Seleccionar Fecha y Hora...";
-  const d = new Date(dateString);
-  return d.toLocaleDateString('es-ES', {
-    weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'
-  });
-};
+  const formatVisualDate = (dateString: string) => {
+    if (!dateString) return "Seleccionar Fecha y Hora...";
+    const d = new Date(dateString);
+    return d.toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  };
 
   const actionStyle = {
     transform: [
       { scale: animation },
-      {
-        translateY: animation.interpolate({
-          inputRange: [0, 1],
-          outputRange: [100, 0],
-        }),
-      },
+      { translateY: animation.interpolate({ inputRange: [0, 1], outputRange: [100, 0] }) }
     ],
     opacity: animation,
   };
 
-// 1. Esta función maneja el cambio de fecha de forma unificada
-// 1. Maneja el cambio de fecha y hora de forma unificada
-// Maneja el cambio de fecha y hora de forma unificada en Android e iOS
-// Maneja el cambio de fecha y hora por separado en Android, y unificado en iOS
   const onDateChange = (event: any, selectedDate?: Date, tipoPicker?: 'date' | 'time') => {
-    if (event.type === 'dismissed') {
-      setShowWheelPicker(false);
-      return;
-    }
+  if (event.type === 'dismissed') { 
+    setShowWheelPicker(false); 
+    return; 
+  }
 
-    if (selectedDate) {
-      if (Platform.OS === 'android') {
-        // Base de fecha: si ya existe una guardada en el formulario la usamos, si no, la fecha actual
-        const fechaBase = formData.date ? new Date(formData.date) : new Date();
-
-        if (tipoPicker === 'date') {
-          // Guardamos Año, Mes y Día elegidos, manteniendo la hora actual por ahora
-          fechaBase.setFullYear(selectedDate.getFullYear());
-          fechaBase.setMonth(selectedDate.getMonth());
-          fechaBase.setDate(selectedDate.getDate());
-          
-          setFormData(prev => ({ ...prev, date: fechaBase.toISOString() }));
-
-          // 🔥 PASO 2 AUTOMÁTICO: Una vez elegida la fecha, abrimos la hora de inmediato
-          setTimeout(() => {
-            DateTimePickerAndroid.open({
-              value: fechaBase,
-              mode: 'time',
-              is24Hour: true,
-              onChange: (e, timeDate) => onDateChange(e, timeDate, 'time'),
-            });
-          }, 100); // Pequeño delay para que no se traslapen los modales nativos
-
-        } else if (tipoPicker === 'time') {
-          // Guardamos Horas y Minutos elegidos sobre la fecha que ya teníamos
-          fechaBase.setHours(selectedDate.getHours());
-          fechaBase.setMinutes(selectedDate.getMinutes());
-          fechaBase.setSeconds(0);
-          fechaBase.setMilliseconds(0);
-
-          setFormData(prev => ({ ...prev, date: fechaBase.toISOString() }));
-        }
-      } else {
-        // En iOS se sigue manejando directo con la rueda unificada en vivo
-        setFormData(prev => ({ ...prev, date: selectedDate.toISOString() }));
-      }
-    }
-  };
-
-// 2. Decide cómo abrir el picker según el Sistema Operativo
-const openDateTimePicker = () => {
+  if (selectedDate) {
     if (Platform.OS === 'android') {
-      // Android abre PRIMERO el calendario (date)
-      DateTimePickerAndroid.open({
-        value: formData.date ? new Date(formData.date) : new Date(),
-        mode: 'date', 
-        is24Hour: true,
-        minimumDate: new Date(),
-        onChange: (event, selectedDate) => onDateChange(event, selectedDate, 'date'),
-      });
+      if (tipoPicker === 'date') {
+        // 1. El usuario eligió el día. Lo guardamos inmediatamente en nuestra referencia mutable
+        const nuevaFecha = formData.date ? new Date(formData.date) : new Date();
+        nuevaFecha.setFullYear(selectedDate.getFullYear(), selectedDate.getMonth(), selectedDate.getDate());
+        
+        fechaTemporalRef.current = nuevaFecha;
+
+        // 2. Abrimos el picker de la hora pasándole exactamente la referencia que acabamos de crear
+        setTimeout(() => {
+          DateTimePickerAndroid.open({
+            value: fechaTemporalRef.current || new Date(),
+            mode: 'time',
+            is24Hour: true,
+            onChange: (e, timeDate) => onDateChange(e, timeDate, 'time'),
+          });
+        }, 100);
+
+      } else if (tipoPicker === 'time') {
+        // 3. El usuario eligió la hora. Recuperamos la fecha guardada en el paso 1
+        // Si por alguna razón está vacía, usamos el estado base o el día de hoy
+        const baseFecha = fechaTemporalRef.current || (formData.date ? new Date(formData.date) : new Date());
+        
+        // Modificamos únicamente las horas y minutos sobre el día correcto
+        baseFecha.setHours(selectedDate.getHours(), selectedDate.getMinutes(), 0, 0);
+        
+        // Guardamos de forma definitiva en el formulario e invalidamos la referencia
+        setFormData(prev => ({ ...prev, date: baseFecha.toISOString() }));
+        fechaTemporalRef.current = null;
+      }
     } else {
-      // iOS sigue usando la rueda de JSX
-      setShowWheelPicker(true);
+      // iOS controla fecha y hora en simultáneo en un solo spinner modal
+      setFormData(prev => ({ ...prev, date: selectedDate.toISOString() }));
     }
-  };
+  }
+};
+
+const openDateTimePicker = () => {
+  const fechaInicial = formData.date ? new Date(formData.date) : new Date();
+  fechaTemporalRef.current = null; // Limpieza preventiva
+
+  if (Platform.OS === 'android') {
+    DateTimePickerAndroid.open({
+      value: fechaInicial,
+      mode: 'date',
+      is24Hour: true,
+      minimumDate: new Date(),
+      onChange: (event, selectedDate) => onDateChange(event, selectedDate, 'date'),
+    });
+  } else {
+    setShowWheelPicker(true);
+  }
+};
 
   const dynamicBg = isDark ? '#121212' : '#dedede';
   const titles = isDark ? '#cc00ff' : '#9c0000';
   const typewriter = isDark ? '#ded1b8' : '#776837';
+  const secondaryText = isDark ? '#a1a1aa' : '#71717a';
+  const dynamicText = isDark ? '#fff' : '#18181b';
 
-  // Buscar el título del proyecto seleccionado en el formulario
   const selectedProjectTitle = myOwnedProjects.find(p => p.id === formData.projectId)?.title || "Selecciona un proyecto...";
 
   return (
@@ -544,7 +467,7 @@ const openDateTimePicker = () => {
             style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 5 }}
           >
             <MyText style={[styles.sectionTitleGreen, { marginBottom: 0, color: titles }]}>
-              🟢 Proyectos en Curso ({projects.length})
+              🎭 Proyectos en Curso ({projects.length})
             </MyText>
             <Ionicons name={proyectosPlegados ? "chevron-down" : "chevron-up"} size={22} color={titles} />
           </TouchableOpacity>
@@ -586,7 +509,7 @@ const openDateTimePicker = () => {
           )}
         </View>
 
-        <ProjectDetailModal visible={isModalVisible} project={selectedProject} onClose={() => setIsModalVisible(false)} isDark={isDark} />
+<ProjectDetailModal visible={isModalVisible} project={selectedProject} onClose={() => setIsModalVisible(false)} isDark={isDark} currentUserId={sessionUser}/>
 
         {/* SECCIÓN PRÓXIMOS EVENTOS */}
         <View style={styles.eventSection}>
@@ -614,7 +537,22 @@ const openDateTimePicker = () => {
                   <Text style={[styles.eventDateText, { color: isDark ? "#a1a1aa" : "#71717a" }]}>
                     {event.dateDisplay}
                   </Text>
-                  <Text style={[styles.eventCountdown, { color: event.color }]}>
+
+                  {/* ========================================== */}
+                  {/* NUEVA FILA DE LOGÍSTICA (HORA Y UBICACIÓN) */}
+                  {/* ========================================== */}
+                  <View style={styles.metaRowLayout}>
+                    <View style={styles.metaItem}>
+                      <Ionicons name="time-outline" size={14} color={secondaryText} />
+                      <Text style={[styles.metaText, { color: secondaryText }]}>{event.timeDisplay}</Text>
+                    </View>
+                    <View style={[styles.metaItem, { marginLeft: 15 }]}>
+                      <Ionicons name="location-outline" size={14} color={secondaryText} />
+                      <Text style={[styles.metaText, { color: secondaryText, flex: 1 }]} numberOfLines={1}>{event.location}</Text>
+                    </View>
+                  </View>
+
+                  <Text style={[styles.eventCountdown, { color: event.color, marginTop: 4 }]}>
                     {event.countdown}
                   </Text>
                 </View>
@@ -655,172 +593,160 @@ const openDateTimePicker = () => {
           </View>
         </TouchableWithoutFeedback>
       </Modal>
-
-   {/* MODAL ADAPTATIVO PARA CREACIÓN DE ENSAYO / EVENTO */}
-<Modal visible={isCreateModalVisible} transparent animationType="slide" onRequestClose={() => setIsCreateModalVisible(false)}>
-  <View style={styles.modalCenteredOverlay}>
-    <View style={[styles.inlineModalContainer, { backgroundColor: isDark ? '#1e1e1e' : '#ffffff' }]}>
+{/* MODAL ADAPTATIVO PARA CREACIÓN DE ENSAYO / EVENTO (CORREGIDO Y OPTIMIZADO) */}
+<Modal 
+  visible={isCreateModalVisible} 
+  transparent 
+  animationType="slide" 
+  onRequestClose={() => setIsCreateModalVisible(false)}
+>
+  {/* 1. EL KEYBOARD AVOIDING VIEW DEBE SER EL PADRE DIRECTO DENTRO DEL MODAL */}
+  <KeyboardAvoidingView
+    behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+    style={{ flex: 1 }} // Ocupa toda la pantalla para capturar el cambio de tamaño
+  >
+    {/* 2. El overlay centrado se mantiene dentro para el fondo oscuro/translúcido */}
+    <View style={styles.modalCenteredOverlay}>
       
-      {/* Header del Modal */}
-      <View style={styles.inlineModalHeader}>
-        <Text style={[styles.inlineModalTitle, { color: isDark ? '#fff' : '#18181b' }]}>
-          {createModalType === 'ensayo' ? '📝 Agendar Ensayo' : '🎉 Crear Nuevo Evento'}
-        </Text>
-        <TouchableOpacity onPress={() => setIsCreateModalVisible(false)}>
-          <Ionicons name="close" size={24} color={isDark ? '#a1a1aa' : '#71717a'} />
-        </TouchableOpacity>
-      </View>
-
-      {/* Formulario */}
-      <ScrollView style={{ maxHeight: 440 }} showsVerticalScrollIndicator={false}>
+      <View style={[styles.inlineModalContainer, { backgroundColor: isDark ? '#1e1e1e' : '#ffffff' }]}>
         
-        {/* SELECTOR DE PROYECTOS PROPIOS */}
-        <Text style={[styles.inputLabel, { color: isDark ? '#a1a1aa' : '#71717a' }]}>Asociar a Proyecto Activo</Text>
-        {myOwnedProjects.length === 0 ? (
-          <Text style={{ color: '#dc2626', fontSize: 13, fontWeight: 'bold', marginVertical: 4 }}>
-            ⚠️ No eres creador de ningún proyecto activo.
+        {/* Header del Modal */}
+        <View style={styles.inlineModalHeader}>
+          <Text style={[styles.inlineModalTitle, { color: isDark ? '#fff' : '#18181b' }]}>
+            {createModalType === 'ensayo' ? '📝 Agendar Ensayo' : '🎉 Crear Nuevo Evento'}
           </Text>
-        ) : (
-          <View style={{ marginBottom: 4 }}>
-            <TouchableOpacity 
-              style={[styles.dropdownTrigger, { borderColor: isDark ? '#333' : '#e4e4e7', backgroundColor: isDark ? '#121212' : '#f4f4f5' }]}
-              onPress={() => setShowProjectDropdown(!showProjectDropdown)}
-            >
-              <Text style={{ color: formData.projectId ? (isDark ? '#fff' : '#000') : '#71717a' }}>
-                {selectedProjectTitle}
-              </Text>
-              <Ionicons name={showProjectDropdown ? "chevron-up" : "chevron-down"} size={18} color="#71717a" />
-            </TouchableOpacity>
-
-            {showProjectDropdown && (
-              <View style={[styles.dropdownMenu, { backgroundColor: isDark ? '#262626' : '#fff', borderColor: isDark ? '#444' : '#e4e4e7' }]}>
-                {myOwnedProjects.map((p) => (
-                  <TouchableOpacity 
-                    key={p.id}
-                    style={styles.dropdownItem}
-                    onPress={() => {
-                      setFormData({ ...formData, projectId: p.id });
-                      setShowProjectDropdown(false);
-                    }}
-                  >
-                    <Text style={{ color: isDark ? '#fff' : '#000' }}>{p.title}</Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            )}
-          </View>
-        )}
-
-        <Text style={[styles.inputLabel, { color: isDark ? '#a1a1aa' : '#71717a' }]}>Título / Nombre</Text>
-        <TextInput 
-          style={[styles.inputField, { color: isDark ? '#fff' : '#000', borderColor: isDark ? '#333' : '#e4e4e7', backgroundColor: isDark ? '#121212' : '#f4f4f5' }]}
-          placeholder="Ej. Ensayo General / Estreno"
-          placeholderTextColor="#71717a"
-          value={formData.title}
-          onChangeText={(text) => setFormData({ ...formData, title: text })}
-        />
-
-{/* 🎡 SELECTOR DE FECHA Y HORA */}
-        <Text style={[styles.inputLabel, { color: isDark ? '#a1a1aa' : '#71717a' }]}>Fecha y Hora</Text>
-        
-        <TouchableOpacity 
-          activeOpacity={0.7}
-          style={[styles.datePickerButton, { borderColor: isDark ? '#333' : '#e4e4e7', backgroundColor: isDark ? '#121212' : '#f4f4f5' }]}
-          onPress={openDateTimePicker}
-        >
-          <Ionicons name="calendar-outline" size={20} color="#dc2626" style={{ marginRight: 10 }} />
-          <Text style={{ color: formData.date ? (isDark ? '#fff' : '#000') : '#71717a', fontSize: 15, fontWeight: '500' }}>
-            {formatVisualDate(formData.date)}
-          </Text>
-        </TouchableOpacity>
-
-        {/* 🍏 Rueda exclusiva para iOS (Muestra fecha y hora juntos de forma nativa) */}
-        {Platform.OS === 'ios' && showWheelPicker && (
-          <View>
-            <DateTimePicker
-              value={formData.date ? new Date(formData.date) : new Date()}
-              mode="datetime"
-              display="spinner"
-              is24Hour={true}
-              minimumDate={new Date()}
-              onChange={(event, date) => onDateChange(event, date)}
-            />
-            <TouchableOpacity 
-              style={styles.iosConfirmButton}
-              onPress={() => setShowWheelPicker(false)}
-            >
-              <Text style={styles.iosConfirmButtonText}>Confirmar Fecha y Hora 📅</Text>
-            </TouchableOpacity>
-          </View>
-        )}
-        {showWheelPicker && (
-          <DateTimePicker
-            value={formData.date ? new Date(formData.date) : new Date()}
-            mode="datetime" // Combina Fecha y Hora en un solo selector de ruedas
-            display={Platform.OS === 'ios' ? 'spinner' : 'default'} // 'spinner' fuerza las ruedas en iOS
-            is24Hour={true}
-            minimumDate={new Date()} // No permite fechas del pasado
-            onChange={(event, selectedDate) => {
-              // En Android se cierra inmediatamente al confirmar, en iOS se interactúa en vivo
-              if (Platform.OS === 'android') {
-                setShowWheelPicker(false);
-              }
-              if (selectedDate) {
-                // Guardamos el string ISO directamente para Supabase
-                setFormData({ ...formData, date: selectedDate.toISOString() });
-              }
-            }}
-          />
-        )}
-
-        {/* Botón de confirmación rápido obligatorio solo para iOS (ya que las ruedas se quedan abiertas) */}
-        {Platform.OS === 'ios' && showWheelPicker && (
-          <TouchableOpacity 
-            style={styles.iosConfirmButton}
-            onPress={() => setShowWheelPicker(false)}
-          >
-            <Text style={styles.iosConfirmButtonText}>Confirmar Fecha 📅</Text>
+          <TouchableOpacity onPress={() => setIsCreateModalVisible(false)}>
+            <Ionicons name="close" size={24} color={isDark ? '#a1a1aa' : '#71717a'} />
           </TouchableOpacity>
-        )}
+        </View>
 
-        <Text style={[styles.inputLabel, { color: isDark ? '#a1a1aa' : '#71717a' }]}>Ubicación / Lugar</Text>
-        <TextInput 
-          style={[styles.inputField, { color: isDark ? '#fff' : '#000', borderColor: isDark ? '#333' : '#e4e4e7', backgroundColor: isDark ? '#121212' : '#f4f4f5' }]}
-          placeholder="Ej. Teatro Principal / Sala B"
-          placeholderTextColor="#71717a"
-          value={formData.location}
-          onChangeText={(text) => setFormData({ ...formData, location: text })}
-        />
-
-        <Text style={[styles.inputLabel, { color: isDark ? '#a1a1aa' : '#71717a' }]}>Notas / Descripción</Text>
-        <TextInput 
-          style={[styles.inputField, { color: isDark ? '#fff' : '#000', borderColor: isDark ? '#333' : '#e4e4e7', backgroundColor: isDark ? '#121212' : '#f4f4f5', height: 60 }]}
-          placeholder="Detalles adicionales..."
-          placeholderTextColor="#71717a"
-          multiline
-          numberOfLines={2}
-          value={formData.description}
-          onChangeText={(text) => setFormData({ ...formData, description: text })}
-        />
-      </ScrollView>
-
-      {/* Acciones del Formulario */}
-      <View style={styles.formActionsRow}>
-        <TouchableOpacity style={[styles.btnCancel, { borderColor: isDark ? '#333' : '#e4e4e7' }]} onPress={() => setIsCreateModalVisible(false)}>
-          <Text style={[styles.btnCancelText, { color: isDark ? '#fff' : '#18181b' }]}>Cancelar</Text>
-        </TouchableOpacity>
-        
-        <TouchableOpacity 
-          style={[styles.btnSave, { opacity: myOwnedProjects.length === 0 ? 0.5 : 1 }]} 
-          onPress={handleSaveCreate}
-          disabled={myOwnedProjects.length === 0}
+        {/* Formulario con scroll responsivo */}
+        <ScrollView 
+          style={{ maxHeight: 400 }} 
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          // Se remueve automaticallyAdjustKeyboardInsets para evitar conflictos con KeyboardAvoidingView
         >
-          <Text style={styles.btnSaveText}>Guardar</Text>
-        </TouchableOpacity>
-      </View>
+          
+          {/* SELECTOR DE PROYECTOS PROPIOS */}
+          <Text style={[styles.inputLabel, { color: isDark ? '#a1a1aa' : '#71717a' }]}>Asociar a Proyecto Activo</Text>
+          {myOwnedProjects.length === 0 ? (
+            <Text style={{ color: '#dc2626', fontSize: 13, fontWeight: 'bold', marginVertical: 4 }}>
+              ⚠️ No eres creador de ningún proyecto activo.
+            </Text>
+          ) : (
+            <View style={{ marginBottom: 4 }}>
+              <TouchableOpacity 
+                style={[styles.dropdownTrigger, { borderColor: isDark ? '#333' : '#e4e4e7', backgroundColor: isDark ? '#121212' : '#f4f4f5' }]}
+                onPress={() => setShowProjectDropdown(!showProjectDropdown)}
+              >
+                <Text style={{ color: formData.projectId ? (isDark ? '#fff' : '#000') : '#71717a' }}>
+                  {selectedProjectTitle}
+                </Text>
+                <Ionicons name={showProjectDropdown ? "chevron-up" : "chevron-down"} size={18} color="#71717a" />
+              </TouchableOpacity>
 
+              {showProjectDropdown && (
+                <View style={[styles.dropdownMenu, { backgroundColor: isDark ? '#262626' : '#fff', borderColor: isDark ? '#444' : '#e4e4e7' }]}>
+                  {myOwnedProjects.map((p) => (
+                    <TouchableOpacity 
+                      key={p.id}
+                      style={styles.dropdownItem}
+                      onPress={() => {
+                        setFormData({ ...formData, projectId: p.id });
+                        setShowProjectDropdown(false);
+                      }}
+                    >
+                      <Text style={{ color: isDark ? '#fff' : '#000' }}>{p.title}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              )}
+            </View>
+          )}
+
+          <Text style={[styles.inputLabel, { color: isDark ? '#a1a1aa' : '#71717a' }]}>Título / Nombre</Text>
+          <TextInput 
+            style={[styles.inputField, { color: isDark ? '#fff' : '#000', borderColor: isDark ? '#333' : '#e4e4e7', backgroundColor: isDark ? '#121212' : '#f4f4f5' }]}
+            placeholder="Ej. Ensayo General / Estreno"
+            placeholderTextColor="#71717a"
+            value={formData.title}
+            onChangeText={(text) => setFormData({ ...formData, title: text })}
+          />
+
+          {/* SELECTOR DE FECHA Y HORA */}
+          <Text style={[styles.inputLabel, { color: isDark ? '#a1a1aa' : '#71717a' }]}>Fecha y Hora</Text>
+          
+          <TouchableOpacity 
+            activeOpacity={0.7}
+            style={[styles.datePickerButton, { borderColor: isDark ? '#333' : '#e4e4e7', backgroundColor: isDark ? '#121212' : '#f4f4f5' }]}
+            onPress={openDateTimePicker}
+          >
+            <Ionicons name="calendar-outline" size={20} color="#dc2626" style={{ marginRight: 10 }} />
+            <Text style={{ color: formData.date ? (isDark ? '#fff' : '#000') : '#71717a', fontSize: 15, fontWeight: '500' }}>
+              {formatVisualDate(formData.date)}
+            </Text>
+          </TouchableOpacity>
+
+          {Platform.OS === 'ios' && showWheelPicker && (
+            <View>
+              <DateTimePicker
+                value={formData.date ? new Date(formData.date) : new Date()}
+                mode="datetime"
+                display="spinner"
+                is24Hour={true}
+                minimumDate={new Date()}
+                // Aseguramos que el segundo argumento (date) se mapee correctamente a 'selectedDate'
+                onChange={(event, date) => onDateChange(event, date)} 
+              />
+              <TouchableOpacity 
+                style={styles.iosConfirmButton}
+                onPress={() => setShowWheelPicker(false)}
+              >
+                <Text style={styles.iosConfirmButtonText}>Confirmar Fecha y Hora 📅</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+
+          <Text style={[styles.inputLabel, { color: isDark ? '#a1a1aa' : '#71717a' }]}>Ubicación / Lugar</Text>
+          <TextInput 
+            style={[styles.inputField, { color: isDark ? '#fff' : '#000', borderColor: isDark ? '#333' : '#e4e4e7', backgroundColor: isDark ? '#121212' : '#f4f4f5' }]}
+            placeholder="Ej. Teatro Principal / Sala B"
+            placeholderTextColor="#71717a"
+            value={formData.location}
+            onChangeText={(text) => setFormData({ ...formData, location: text })}
+          />
+
+          <Text style={[styles.inputLabel, { color: isDark ? '#a1a1aa' : '#71717a' }]}>Notas / Descripción</Text>
+          <TextInput 
+            style={[styles.inputField, { color: isDark ? '#fff' : '#000', borderColor: isDark ? '#333' : '#e4e4e7', backgroundColor: isDark ? '#121212' : '#f4f4f5', height: 60 }]}
+            placeholder="Detalles adicionales..."
+            placeholderTextColor="#71717a"
+            multiline
+            numberOfLines={2}
+            value={formData.description}
+            onChangeText={(text) => setFormData({ ...formData, description: text })}
+          />
+        </ScrollView>
+
+        {/* Acciones del Formulario */}
+        <View style={styles.formActionsRow}>
+          <TouchableOpacity style={[styles.btnCancel, { borderColor: isDark ? '#333' : '#e4e4e7' }]} onPress={() => setIsCreateModalVisible(false)}>
+            <Text style={[styles.btnCancelText, { color: isDark ? '#fff' : '#18181b' }]}>Cancelar</Text>
+          </TouchableOpacity>
+          
+          <TouchableOpacity 
+            style={[styles.btnSave, { opacity: myOwnedProjects.length === 0 ? 0.5 : 1 }]} 
+            onPress={handleSaveCreate}
+            disabled={myOwnedProjects.length === 0}
+          >
+            <Text style={styles.btnSaveText}>Guardar</Text>
+          </TouchableOpacity>
+        </View>
+
+      </View>
     </View>
-  </View>
+  </KeyboardAvoidingView>
 </Modal>
 
       {/* FAB */}
@@ -957,7 +883,7 @@ const styles = StyleSheet.create({
   eventDateText: {
     fontSize: 14,
     textTransform: 'capitalize',
-    marginBottom: 4,
+    marginBottom: 2,
   },
   eventCountdown: {
     fontSize: 13,
@@ -976,8 +902,6 @@ const styles = StyleSheet.create({
     fontWeight: '900',
     textTransform: 'uppercase',
   },
-  
-  /* ESTILOS PARA EL MODAL DE FORMULARIO */
   modalCenteredOverlay: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.6)',
@@ -1047,8 +971,6 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '600',
   },
-
-  /* 🆕 ESTILOS DEL DROPDOWN SELECTOR */
   dropdownTrigger: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -1070,35 +992,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 10,
   },
-  carouselContainer: {
-    paddingVertical: 5,
-    gap: 10,
-    flexDirection: 'row',
-  },
-  carouselCard: {
-    width: 65,
-    height: 85,
-    borderRadius: 12,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 6,
-  },
-  carouselDayName: {
-    fontSize: 11,
-    fontWeight: '600',
-    textTransform: 'uppercase',
-  },
-  carouselDayNumber: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    marginVertical: 2,
-  },
-  carouselMonth: {
-    fontSize: 10,
-    textTransform: 'uppercase',
-    fontWeight: '700',
-  }, 
   datePickerButton: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1120,5 +1013,20 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontWeight: '700',
     fontSize: 14,
+  },
+  metaRowLayout: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 2,
+    marginBottom: 4,
+  },
+  metaItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  metaText: {
+    fontSize: 12,
+    fontWeight: '500',
   },
 });

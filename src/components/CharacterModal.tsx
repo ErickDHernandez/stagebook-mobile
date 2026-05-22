@@ -1,14 +1,13 @@
 // CharacterModal.tsx
-// CharacterModal.tsx
 import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
-import { Image, Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Image, Keyboard, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, TouchableWithoutFeedback, View } from 'react-native';
 import { supabase } from '../lib/supabase';
 
 interface CharacterModalProps {
     visible: boolean;
     onClose: () => void;
-    onSave: () => void;
+    onSave: (characterData: any) => void;
     nuevoChar: any;
     setNuevoChar: (char: any) => void;
     busquedaActores: any[]; 
@@ -27,11 +26,21 @@ export const CharacterModal = ({
     visible, onClose, onSave, nuevoChar, setNuevoChar, theme, 
     busquedaActores, buscando, onBuscarActor, setBusquedaActores 
 }: CharacterModalProps) => {
-return (
-        <Modal visible={visible} animationType="slide" transparent={true}>
-            <View style={styles.modalOverlay}>
+    return (
+        <Modal visible={visible} animationType="fade" transparent={true}>
+            {/* 1. KEYBOARDAVOIDINGVIEW COMO PADRE ABSOLUTO DEL MODAL */}
+            <KeyboardAvoidingView
+                behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+                style={styles.modalOverlay}
+            >
+                {/* 2. Cierra el teclado de forma segura si el usuario toca el fondo oscuro */}
+                <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
+                    <View style={StyleSheet.absoluteFillObject} />
+                </TouchableWithoutFeedback>
+
                 <ScrollView 
-                    contentContainerStyle={{ flexGrow: 1, justifyContent: 'center' }}
+                    style={{ width: '100%' }}
+                    contentContainerStyle={styles.scrollContainer}
                     keyboardShouldPersistTaps="handled" 
                 >
                     <View style={[styles.modalContent, { backgroundColor: theme.cardBg }]}>
@@ -71,7 +80,6 @@ return (
 
                         {/* --- SECCIÓN DE ASIGNACIÓN --- */}
                         <View style={{ gap: 10 }}>
-                            {/* 1. BOTÓN "YO INTERPRETO" (Siempre visible y fuera del map) */}
                             <TouchableOpacity 
                                 style={{
                                     flexDirection: 'row',
@@ -100,7 +108,6 @@ return (
                                 </Text>
                             </TouchableOpacity>
 
-                            {/* 2. BUSCADOR PARA OTROS ACTORES */}
                             <View style={{ zIndex: 2000, elevation: 5 }}> 
                                 <TextInput
                                     style={[styles.modalInput, { color: theme.dynamicText, borderColor: theme.borderCol }]}
@@ -151,57 +158,40 @@ return (
                             <TouchableOpacity style={[styles.modalBtn, { backgroundColor: theme.borderCol }]} onPress={onClose}>
                                 <Text style={{ color: theme.dynamicText }}>Cerrar</Text>
                             </TouchableOpacity>
-                            <TouchableOpacity style={[styles.modalBtn, { backgroundColor: '#dc2626' }]} onPress={() => {onSave(); onClose();}}>
+                            <TouchableOpacity style={[styles.modalBtn, { backgroundColor: '#dc2626' }]} onPress={() => {onSave(nuevoChar); onClose()}}>
                                 <Text style={{ color: '#fff', fontWeight: 'bold' }}>Guardar</Text>
                             </TouchableOpacity>
                         </View>
                     </View>
                 </ScrollView>
-            </View>
+            </KeyboardAvoidingView>
         </Modal>
     );
 };
 
 const styles = StyleSheet.create({
-    modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', justifyContent: 'center', padding: 20 },
-    modalContent: { padding: 25, borderRadius: 20, gap: 15 },
+    // El contenedor principal del modal centra todo de forma nativa
+    modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', justifyContent: 'center', alignItems: 'center', padding: 20 },
+    scrollContainer: { flexGrow: 1, justifyContent: 'center', width: '100%' },
+    modalContent: { padding: 25, borderRadius: 20, gap: 15, width: '100%' },
     modalTitle: { fontSize: 18, fontWeight: 'bold', marginBottom: 10 },
     modalInput: { borderWidth: 1, padding: 12, borderRadius: 10 },
     modalBtn: { flex: 1, padding: 15, borderRadius: 10, alignItems: 'center' },
     resultadosBusqueda: {
-    position: 'absolute',
-    top: 55, // Justo debajo del input
-    left: 0,
-    right: 0,
-    borderRadius: 10,
-    borderWidth: 1,
-    elevation: 5, // Sombra en Android
-    shadowColor: '#000', // Sombra en iOS
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.25,
-    zIndex: 999,
-},
-avatarContainer: {
-    marginRight: 12,
-},
-avatarImage: {
-    width: 36,
-    height: 36,
-    borderRadius: 18, 
-    backgroundColor: '#ccc',
-},
-avatarPlaceholder: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    justifyContent: 'center',
-    alignItems: 'center',
-},
-actorItem: {
-    flexDirection: 'row', 
-    padding: 10,
-    alignItems: 'center',
-    borderBottomWidth: 0.5,
-    borderBottomColor: '#ccc',
-},
+        position: 'absolute',
+        top: 55, 
+        left: 0,
+        right: 0,
+        borderRadius: 10,
+        borderWidth: 1,
+        elevation: 5, 
+        shadowColor: '#000', 
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.25,
+        zIndex: 999,
+    },
+    avatarContainer: { marginRight: 12 },
+    avatarImage: { width: 36, height: 36, borderRadius: 18, backgroundColor: '#ccc' },
+    avatarPlaceholder: { width: 36, height: 36, borderRadius: 18, justifyContent: 'center', alignItems: 'center' },
+    actorItem: { flexDirection: 'row', padding: 10, alignItems: 'center', borderBottomWidth: 0.5, borderBottomColor: '#ccc' },
 });

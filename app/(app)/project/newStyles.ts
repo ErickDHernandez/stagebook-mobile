@@ -144,7 +144,49 @@ export const getStyles = (isDark: boolean, dynamicBg: string, dynamicText: strin
         borderRadius: 10,
         borderWidth: 1,
         marginBottom: 10,
-    }
+    },
+    label: {
+            fontSize: 12,
+            fontWeight: '700',
+            letterSpacing: 1,
+            marginBottom: 8,
+            textTransform: 'uppercase',
+            color: secondaryText, // Se adapta dinámicamente al esquema de color
+        },
+
+        inputContainer: {
+            height: 50,
+            borderRadius: 10,
+            borderWidth: 1,
+            paddingHorizontal: 12,
+            flexDirection: 'row',
+            alignItems: 'center',
+            backgroundColor: cardBg,
+            borderColor: borderCol,
+            // Sombra sutil para modo claro, invisible en modo oscuro
+            shadowColor: '#000',
+            shadowOffset: { width: 0, height: 1 },
+            shadowOpacity: isDark ? 0 : 0.05,
+            shadowRadius: 2,
+            elevation: isDark ? 0 : 1,
+        },
+        dateInput: {
+            height: 50,
+            borderRadius: 10,
+            borderWidth: 1,
+            paddingHorizontal: 16,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            backgroundColor: cardBg,
+            borderColor: borderCol,
+            // Sombra sutil para mantener consistencia con los inputs de texto
+            shadowColor: '#000',
+            shadowOffset: { width: 0, height: 1 },
+            shadowOpacity: isDark ? 0 : 0.05,
+            shadowRadius: 2,
+            elevation: isDark ? 0 : 1,
+        },
 });
 
 export default getStyles;

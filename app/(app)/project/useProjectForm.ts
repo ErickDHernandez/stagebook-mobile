@@ -54,11 +54,13 @@ async function enviarNotificacionInvitacionExpo(tokens: string[], tituloObra: st
     
 export const useProjectForm = (initialProjectId?: string) => {
     const [formData, setFormData] = useState({
-        id: initialProjectId || null, // ✅ Usamos 'id' consistentemente
+        id: initialProjectId || null, 
         title: '',
         description: '',
         start_date: '',
         end_date: '',
+        tentative_time:'',
+        location:'',
         script_url: '',
         dias_funcion: [] as string[],
         status: 'Activo',
@@ -81,151 +83,190 @@ export const useProjectForm = (initialProjectId?: string) => {
             setFormData({
                 ...data,
                 personajes: data.project_characters || [],
-                equipo_produccion: [], // Cargar si tienes tabla de equipo
+                equipo_produccion: data.equipo_produccion || [],
+                tentative_time: data.tentative_time ?? '',
+                location: data.location ?? '',
+
             });
         }
     };
 
-    // 2. Guardar (Híbrido: Insert o Update)
-    const guardarProyectoEnBaseDeDatos = async () => {
-        try {
-            const { data: { user } } = await supabase.auth.getUser();
-            if (!user) throw new Error("Debes estar logueado.");
+const guardarProyectoEnBaseDeDatos = async () => {
+    try {
+        const { data: { user } } = await supabase.auth.getUser();
+        if (!user) throw new Error("Debes estar logueado.");
 
-            const esEdicion = !!formData.id;
-            let projectId = formData.id;
+        const esEdicion = !!formData.id;
+        let projectId = formData.id;
+        let scriptPathFinal = formData.script_url;
 
-            const payload = {
-                title: formData.title,
-                description: formData.description,
-                start_date: formData.start_date,
-                end_date: formData.end_date,
-                dias_funcion: formData.dias_funcion,
-                theme_color: formData.theme_color,
-                status: formData.status,
-                founder_id: user.id,
-            };
+        // ==========================================
+        // SUBIR SCRIPT PRIMERO (SI EXISTE ARCHIVO NUEVO)
+        // ==========================================
 
-            if (esEdicion) {
-                // ✅ ACTUALIZAR
-                const { error } = await supabase
-                    .from('projects')
-                    .update(payload)
-                    .eq('id', projectId);
-                if (error) throw error;
-            } else {
-                // ✅ INSERTAR
-                const { data, error } = await supabase
-                    .from('projects')
-                    .insert([payload])
-                    .select()
-                    .single();
-                if (error) throw error;
-                projectId = data.id;
-            }
+        if (archivoFisico) {
 
-            // 3. Manejo de Archivo (Script)
-            if (archivoFisico && projectId) {
-                const filePath = `${projectId}/${archivoFisico.name}`;
-                const response = await fetch(archivoFisico.uri);
-                const arrayBuffer = await response.arrayBuffer();
+            const filePath = projectId 
+                ? `${projectId}/${archivoFisico.name}`
+                : `${user.id}/${Date.now()}_${archivoFisico.name}`;
 
-                const { error: uploadError } = await supabase.storage
-                    .from('project_scripts')
-                    .upload(filePath, arrayBuffer, {
-                        contentType: archivoFisico.mimeType || 'application/pdf',
-                        upsert: true
-                    });
+            const response = await fetch(archivoFisico.uri);
+            const arrayBuffer = await response.arrayBuffer();
 
-                if (!uploadError) {
-                    await supabase.from('projects').update({ script_url: filePath }).eq('id', projectId);
-                }
-            }
+            const { error: uploadError } = await supabase.storage
+                .from('project_scripts')
+                .upload(filePath, arrayBuffer, {
+                    contentType: archivoFisico.mimeType || 'application/pdf',
+                    upsert: true
+                });
 
-            // 4. Sincronizar Personajes (Borrar y Re-insertar es lo más seguro en edición simple)
-            if (projectId) {
-                await supabase.from('project_characters').delete().eq('project_id', projectId);
-                
-                if (formData.personajes.length > 0) {
-                    const personajesParaInsertar = formData.personajes.map((p: any) => ({
+            if (uploadError) throw uploadError;
+            scriptPathFinal = filePath; 
+        }
+
+        // ==========================================
+        // CÁLCULO EN TIEMPO REAL DEL ESTADO (Evita asincronía)
+        // ==========================================
+        const hoy = new Date();
+        hoy.setHours(0, 0, 0, 0);
+        
+        // Evitamos desfases de zona horaria forzando formato ISO local
+        const fechaClausura = formData.end_date ? new Date(formData.end_date + 'T00:00:00') : null;
+        const estadoReal = (fechaClausura && fechaClausura < hoy) ? 'Inactivo' : 'Activo';
+
+        // ==========================================
+        // PAYLOAD UNIFICADO (Sin valores nulos accidentales)
+        // ==========================================
+        const payload = {
+            title: formData.title,
+            description: formData.description,
+            start_date: formData.start_date,
+            end_date: formData.end_date,
+            dias_funcion: formData.dias_funcion,
+            theme_color: formData.theme_color,
+            status: estadoReal, 
+            founder_id: user.id,
+            tentative_time: formData.tentative_time?.trim() || null, 
+            location: formData.location?.trim() || null,  
+            script_url: scriptPathFinal,
+        };
+
+        if (esEdicion) {
+            const { error } = await supabase
+                .from('projects')
+                .update(payload)
+                .eq('id', projectId);
+            if (error) throw error;
+        } else {
+            const { data, error } = await supabase
+                .from('projects')
+                .insert([payload])
+                .select()
+                .single();
+            if (error) throw error;
+            projectId = data.id;
+        }
+
+        // 4. Sincronizar Personajes
+        if (projectId) {
+
+            // 1. Obtener invitaciones existentes para saber a quién YA invitamos antes
+            const { data: invitacionesPrevias } = await supabase
+                .from('project_invitations')
+                .select('receiver_id')
+                .eq('project_id', projectId);
+
+            const idsInvitadosPreviamente = new Set(invitacionesPrevias?.map(inv => inv.receiver_id) || []);
+
+            // Eliminamos los registros anteriores para evitar duplicados en la edición
+            await supabase.from('project_characters').delete().eq('project_id', projectId);
+            
+            if (formData.personajes.length > 0) {
+                const personajesParaInsertar = formData.personajes.map((p: any) => {
+
+                    // Extraer la descripción limpiando espacios o asegurar un string vacío si viene undefined
+                    const descripcionLimpia = typeof p.description === 'string' 
+                        ? p.description.trim() 
+                        : (p.description ?? '');
+
+                    return {
                         project_id: projectId,
-                        character_name: p.character_name, // ◆ Obligatorio
-                        description: p.description || '',
+                        character_name: p.character_name?.trim(),
+                        description: descripcionLimpia, 
                         image_ref_url: p.image_ref_url || '',
                         video_ref_url: p.video_ref_url || '',
-                        assigned_profile_id: p.assigned_profile_id || null, // ♢ Opcional en DB
-                        invitation_status: p.assigned_profile_id ? 'Pendiente' : null // O el estado inicial que manejes
-                    }));
-                    
-                    const {error:charError} = await supabase.from('project_characters').insert(personajesParaInsertar);
-                    if (charError) throw charError
-                }
+                        assigned_profile_id: p.assigned_profile_id || null,
+                        invitation_status: p.assigned_profile_id ? 'Pendiente' : null
+                    };
+                });
+                
+                const { error: charError } = await supabase.from('project_characters').insert(personajesParaInsertar);
+                if (charError) throw charError;
             }
+        }
 
-            // 4.5 🆕 Crear Invitaciones en 'project_invitations' para los personajes asignados
-            if (projectId && formData.personajes.length > 0) {
-                // Filtramos solo los personajes que tienen un usuario de la BD asignado (assigned_profile_id)
-                const personajesConUsuario = formData.personajes.filter((p: any) => p.assigned_profile_id);
+        // 4.5 Crear Invitaciones en 'project_invitations'
+       if (projectId && formData.personajes.length > 0) {
+    // FILTRAR: Solo personajes que tengan un perfil asignado Y que NO sean el propio creador/director
+    const personajesParaInvitar = formData.personajes.filter(
+        (p: any) => p.assigned_profile_id && p.assigned_profile_id !== user.id
+    );
 
-                if (personajesConUsuario.length > 0) {
-                    const invitacionesParaInsertar = personajesConUsuario.map((p: any) => ({
-                        project_id: projectId, // ◆ Obligatorio
-                        sender_id: user.id,    // ◆ Obligatorio (El creador/director del proyecto que está logueado)
-                        receiver_id: p.assigned_profile_id, // ◆ Obligatorio (El ID del actor asignado)
-                        role: 'Actor',         // ◆ Obligatorio
-                        status: 'pending',   // ♢ Opcional (pero recomendado según tu esquema)
-                        // Guardamos metadatos adicionales del personaje en el campo jsonb si lo requieres
-                        character_data: { 
-                            character_name: p.character_name,
-                            description: p.description || '' 
-                        } 
-                    }));
+    if (personajesParaInvitar.length > 0) {
+        const invitacionesParaInsertar = personajesParaInvitar.map((p: any) => ({
+            project_id: projectId,
+            sender_id: user.id,
+            receiver_id: p.assigned_profile_id,
+            role: 'Actor',
+            status: 'pending',
+            character_data: { 
+                character_name: p.character_name,
+                description: p.description || '' 
+            } 
+        }));
 
-                    // Insertamos en la tabla exacta de tu captura
-                    const { error: inviteError } = await supabase.from('project_invitations').insert(invitacionesParaInsertar);
-                    if (inviteError) throw inviteError;
-                    try {
-                        // Extraemos los IDs únicos de los actores invitados (omitiendo si el director se auto-asignó un papel)
-                        const idsActoresInvitados = personajesConUsuario
-                            .map((p: any) => p.assigned_profile_id)
-                            .filter(id => id !== user.id);
+        const { error: inviteError } = await supabase.from('project_invitations').insert(invitacionesParaInsertar);
+        if (inviteError) throw inviteError;
+        
+        try {
+            // Aquí ya vienen limpios de directores gracias al filtro superior
+            const idsActoresInvitados = personajesParaInvitar.map((p: any) => p.assigned_profile_id);
 
-                        if (idsActoresInvitados.length > 0) {
-                            // Consultamos los push_token de esos perfiles específicos
-                            const { data: perfilesActores } = await supabase
-                                .from('profiles')
-                                .select('push_token')
-                                .in('id', idsActoresInvitados);
+            if (idsActoresInvitados.length > 0) {
+                const { data: perfilesActores } = await supabase
+                    .from('profiles')
+                    .select('push_token')
+                    .in('id', idsActoresInvitados);
 
-                            if (perfilesActores) {
-                                // Dejamos solo los tokens válidos y activos
-                                const tokensValidos = perfilesActores
-                                    .map(p => p.push_token)
-                                    .filter(token => token !== null && token !== undefined && token !== '');
+                if (perfilesActores) {
+                    const tokensValidos = perfilesActores
+                        .map(p => p.push_token)
+                        .filter(token => token !== null && token !== undefined && token !== '');
 
-                                // Si hay dispositivos listos, ¡lanzamos la alerta a internet!
-                                if (tokensValidos.length > 0) {
-                                    await enviarNotificacionInvitacionExpo(tokensValidos, formData.title);
-                                }
-                            }
-                        }
-                    } catch (pushErr) {
-                        // Evitamos que un problema de red con las alertas interfiera con el éxito del guardado principal
-                        console.error('Error en segundo plano al procesar notificación de invitación:', pushErr);
+                    if (tokensValidos.length > 0) {
+                        await enviarNotificacionInvitacionExpo(tokensValidos, formData.title);
                     }
                 }
             }
-
-            return { success: true, projectId };
-        } catch (error: any) {
-               GlobalAlertRef.show({
-                title: 'Error',
-                message: 'Error',
-                type: 'error'
-            });
-            return { success: false };
+        } catch (pushErr) {
+            console.error('Error al procesar notificación de invitación:', pushErr);
         }
-    };
+    }
+}
+
+        // Retornamos también el estado real por si la vista necesita procesarlo
+        return { success: true, projectId, estadoReal };
+    } catch (error: any) {
+        console.error("Error al guardar en Supabase:", error);
+        GlobalAlertRef.show({
+            title: 'Error de Guardado',
+            message: 'No se pudieron sincronizar los datos logísticos de la obra.',
+            type: 'error'
+        });
+        return { success: false };
+    }
+};
+
 
     const pickDocument = async () => {
         try {
@@ -313,7 +354,7 @@ const asignarDirectorComoActor = async () => {
     });
 
     // 2. Funciones de Lógica de Personajes
-    const agregarPersonajeALista = () => {
+    const agregarPersonajeALista = (character_data?: any) => {
         if (nuevoChar.character_name.trim() === '') return false;
         setFormData(prev => ({
             ...prev,
@@ -328,6 +369,23 @@ const asignarDirectorComoActor = async () => {
             assigned_profile_id: null,
         });
         return true;
+    };
+
+    const editarPersonaje = (index: number, personajeActualizado: any) => {
+        const nuevosPersonajes = [...formData.personajes];
+        nuevosPersonajes[index] = personajeActualizado;
+        setFormData({ ...formData, personajes: nuevosPersonajes });
+    };
+
+    const eliminarMiembroEquipo = (index: number) => {
+        const nuevoEquipo = formData.equipo_produccion.filter((_, i) => i !== index);
+        setFormData({ ...formData, equipo_produccion: nuevoEquipo });
+    };
+
+    const editarMiembroEquipo = (index: number, miembroActualizado: any) => {
+        const nuevoEquipo = [...formData.equipo_produccion];
+        nuevoEquipo[index] = miembroActualizado;
+        setFormData({ ...formData, equipo_produccion: nuevoEquipo });
     };
 
     const eliminarPersonaje = (index: number) => {
@@ -347,7 +405,7 @@ const asignarDirectorComoActor = async () => {
         }));
     };
 
-    const agregarMiembroEquipo = () => {
+    const agregarMiembroEquipo = (memberData?: any) => {
         if (nuevoMiembro.username.trim() === '') return false;
         setFormData(prev => ({
             ...prev,
@@ -371,6 +429,8 @@ const asignarDirectorComoActor = async () => {
             status: 'Activo',
             personajes: [],
             theme_color: '#7C3AED',
+            tentative_time:'',
+            location:''
         });
     };
 
@@ -392,7 +452,10 @@ const asignarDirectorComoActor = async () => {
         buscarActorEnBaseDeDatos,
         setBusquedaActores,
         guardarProyectoEnBaseDeDatos,
-        cargarDatosParaEditar
+        cargarDatosParaEditar,
+        editarMiembroEquipo,
+        eliminarMiembroEquipo,
+        editarPersonaje
         
     };
 };

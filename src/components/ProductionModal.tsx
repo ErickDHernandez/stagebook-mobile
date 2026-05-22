@@ -17,7 +17,7 @@ const ROLES_PREDEFINIDOS = [
 interface ProductionModalProps {
     visible: boolean;
     onClose: () => void;
-    onSave: () => void;
+    onSave: (memberData: any) => void;
     nuevoMiembro: { username: string; role: string };
     setNuevoMiembro: (miembro: any) => void;
     busquedaActores: any[]; 
@@ -120,7 +120,7 @@ export const ProductionModal = ({
                         </TouchableOpacity>
                         <TouchableOpacity 
                             style={[styles.modalBtn, { backgroundColor: '#16a34a' }]} 
-                            onPress={() => {onSave();onClose();}}
+                            onPress={() => {onSave(nuevoMiembro);onClose();}}
                             disabled={!nuevoMiembro.username || !nuevoMiembro.role}
                         >
                             <Text style={{ color: '#fff', fontWeight: 'bold' }}>Invitar</Text>

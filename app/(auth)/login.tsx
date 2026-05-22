@@ -148,8 +148,6 @@ const handleGoogleLogin = async () => {
     const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
       if (event === 'PASSWORD_RECOVERY') {
         router.replace('/(auth)/reset-password');
-      } else if (session && event === 'SIGNED_IN') {
-        router.replace('/(app)');
       }
     });
 

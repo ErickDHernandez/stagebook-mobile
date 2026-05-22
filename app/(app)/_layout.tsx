@@ -35,6 +35,7 @@ function TabNavigator({ avatarUrl }: { avatarUrl: string | null }) {
         screenOptions={({ route }) => ({
           tabBarActiveTintColor: '#f80000',
           tabBarInactiveTintColor: isDark ? '#888' : '#666',
+          tabBarAllowFontScaling: false,
           tabBarIndicatorStyle: { backgroundColor: '#f80000', height: 3, marginBottom: insets.bottom > 0 ? insets.bottom : 0, },
           tabBarStyle: {
             backgroundColor: '#121212',
@@ -51,6 +52,7 @@ function TabNavigator({ avatarUrl }: { avatarUrl: string | null }) {
             fontSize: 10,
             fontWeight: 'bold',
             textTransform: 'none',
+            flexWrap: 'nowrap',
           },
           tabBarIcon: ({ color }) => {
             let iconName: ComponentProps<typeof Ionicons>['name'];
