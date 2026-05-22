@@ -1,4 +1,3 @@
-import Logo from '@/src/components/Logo2';
 import { supabase } from '@/src/lib/supabase';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -9,6 +8,15 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 interface HeaderProps {
   avatarUrl: string | null;
+}
+
+// Interfaz para controlar el estado de cada chispa individual
+interface Spark {
+  id: number;
+  x: number;
+  y: number;
+  size: number;
+  color: string;
 }
 
 export const Header: React.FC<HeaderProps> = ({ avatarUrl: initialAvatarUrl }) => {
@@ -28,6 +36,9 @@ export const Header: React.FC<HeaderProps> = ({ avatarUrl: initialAvatarUrl }) =
 
   const [hasNotifications, setHasNotifications] = useState(false);
   const [currentAvatarUrl, setCurrentAvatarUrl] = useState<string | null>(initialAvatarUrl);
+  
+  // Estado para controlar las chispas activas
+  const [sparks, setSparks] = useState<Spark[]>([]);
 
   // Escuchar cambios en tiempo real (Avatar e Invitaciones pendientes)
   useEffect(() => {
@@ -39,9 +50,7 @@ export const Header: React.FC<HeaderProps> = ({ avatarUrl: initialAvatarUrl }) =
         const { data: { user } } = await supabase.auth.getUser();
         if (!user) return;
 
-        // ==========================================
         // 1. FLUJO DE AVATAR (Tabla: profiles)
-        // ==========================================
         const { data: profileData } = await supabase
           .from('profiles')
           .select('avatar_url')
@@ -56,12 +65,7 @@ export const Header: React.FC<HeaderProps> = ({ avatarUrl: initialAvatarUrl }) =
           .channel(`public:profiles:id=eq.${user.id}`)
           .on(
             'postgres_changes',
-            { 
-              event: 'UPDATE', 
-              schema: 'public', 
-              table: 'profiles', 
-              filter: `id=eq.${user.id}` 
-            },
+            { event: 'UPDATE', schema: 'public', table: 'profiles', filter: `id=eq.${user.id}` },
             (payload) => {
               if (payload.new && 'avatar_url' in payload.new) {
                 setCurrentAvatarUrl(payload.new.avatar_url);
@@ -70,10 +74,7 @@ export const Header: React.FC<HeaderProps> = ({ avatarUrl: initialAvatarUrl }) =
           )
           .subscribe();
 
-        // ==========================================
         // 2. FLUJO DE NOTIFICACIONES (Tabla: project_invitations)
-        // ==========================================
-        // Carga inicial: Verificar si hay invitaciones con estatus 'pending'
         const { count } = await supabase
           .from('project_invitations')
           .select('*', { count: 'exact', head: true })
@@ -82,19 +83,12 @@ export const Header: React.FC<HeaderProps> = ({ avatarUrl: initialAvatarUrl }) =
 
         setHasNotifications(count ? count > 0 : false);
 
-        // Suscripción Realtime para nuevas invitaciones o cambios de estatus
         notificationsChannel = supabase
           .channel(`public:project_invitations:receiver_id=eq.${user.id}`)
           .on(
             'postgres_changes',
-            { 
-              event: '*', 
-              schema: 'public', 
-              table: 'project_invitations', 
-              filter: `receiver_id=eq.${user.id}` 
-            },
+            { event: '*', schema: 'public', table: 'project_invitations', filter: `receiver_id=eq.${user.id}` },
             async () => {
-              // Volvemos a contar de forma precisa las invitaciones pendientes actuales
               const { count: freshCount } = await supabase
                 .from('project_invitations')
                 .select('*', { count: 'exact', head: true })
@@ -113,7 +107,6 @@ export const Header: React.FC<HeaderProps> = ({ avatarUrl: initialAvatarUrl }) =
 
     setupRealtimeSubscriptions();
 
-    // Limpieza de canales al desmontar el componente para evitar memory leaks
     return () => {
       if (avatarChannel) supabase.removeChannel(avatarChannel);
       if (notificationsChannel) supabase.removeChannel(notificationsChannel);
@@ -124,6 +117,58 @@ export const Header: React.FC<HeaderProps> = ({ avatarUrl: initialAvatarUrl }) =
   useEffect(() => {
     setCurrentAvatarUrl(initialAvatarUrl);
   }, [initialAvatarUrl]);
+
+  // Loop de animación básico usando useEffect y useState para mover/desvanecer las chispas
+  useEffect(() => {
+    if (sparks.length === 0) return;
+
+    const frameId = setInterval(() => {
+      setSparks((prevSparks) =>
+        prevSparks
+          .map((spark) => ({
+            ...spark,
+            // Las chispas se dispersan radialmente reduciendo ligeramente su tamaño
+            x: spark.x * 1.15,
+            y: spark.y * 1.15 + 0.5, // Añade un toque leve de gravedad hacia abajo
+            size: Math.max(0, spark.size - 0.2),
+          }))
+          .filter((spark) => spark.size > 0.5) // Eliminamos las que desaparecen
+      );
+    }, 16); // ~60 FPS aproximados
+
+    return () => clearInterval(frameId);
+  }, [sparks]);
+
+  // Función detonadora del efecto al presionar la foto
+  const triggerSparksEffect = () => {
+    const colors = isDark 
+      ? ['#D4AF37', '#FFD700', '#FF4500', '#FFFFFF'] // Chispas doradas/fuego para modo oscuro
+      : ['#dc2626', '#FF6B6B', '#FFD93D', '#4D96FF']; // Confeti colorido para modo claro
+
+    const newSparks: Spark[] = Array.from({ length: 12 }).map((_, index) => {
+      // Ángulo aleatorio en radianes para una dispersión completa de 360 grados
+      const angle = Math.random() * Math.PI * 2;
+      const speed = Math.random() * 4 + 2; // Velocidad de explosión inicial
+
+      return {
+        id: Date.now() + index,
+        x: Math.cos(angle) * speed,
+        y: Math.sin(angle) * speed,
+        size: Math.random() * 5 + 4, // Tamaños variados entre 4px y 9px
+        color: colors[Math.floor(Math.random() * colors.length)],
+      };
+    });
+
+    setSparks(newSparks);
+  };
+
+  const BlockedProfileIndicator = () => {
+    return (
+      <View style={styles.blockedProfileContainer}>
+        <Ionicons name="lock-closed" size={20} color="#fff" />
+      </View>
+    );
+  };
 
   return (
     <LinearGradient
@@ -154,15 +199,40 @@ export const Header: React.FC<HeaderProps> = ({ avatarUrl: initialAvatarUrl }) =
           {hasNotifications && <View style={styles.badge} />}
         </TouchableOpacity>
         
-        <TouchableOpacity onPress={() => router.push('/perfilScreen')} activeOpacity={0.7}>
+        {/* Contenedor relativo del Avatar para que las chispas nazcan del centro de la foto */}
+        <TouchableOpacity 
+          onPress={triggerSparksEffect} 
+          activeOpacity={0.8}
+          style={styles.avatarTouchContainer}
+        >
           {currentAvatarUrl ? (
             <Image 
               source={{ uri: currentAvatarUrl }} 
               style={styles.avatar} 
             />
           ) : (
-            <Logo width={36} style={styles.miniAvatarLogo} />
+            <BlockedProfileIndicator />
           )}
+
+          {/* Renderizado en tiempo real de las chispas */}
+          {sparks.map((spark) => (
+            <View
+              key={spark.id}
+              style={[
+                styles.spark,
+                {
+                  width: spark.size,
+                  height: spark.size,
+                  borderRadius: spark.size / 2,
+                  backgroundColor: spark.color,
+                  transform: [
+                    { translateX: spark.x },
+                    { translateY: spark.y }
+                  ],
+                },
+              ]}
+            />
+          ))}
         </TouchableOpacity>
       </View>
     </LinearGradient>
@@ -176,7 +246,12 @@ const styles = StyleSheet.create({
   brandContainer: { flexDirection: 'row', alignItems: 'center' },
   brandStage: { fontWeight: 'bold', fontSize: 20, color: '#FFFFFF' },
   brandBook: { fontWeight: 'bold', fontSize: 20 },
+  avatarTouchContainer: { position: 'relative', justifyContent: 'center', alignItems: 'center' },
   avatar: { width: 34, height: 32, borderRadius: 16, borderWidth: 1, borderColor: '#00c8cf' },
+  spark: {
+    position: 'absolute',
+    pointerEvents: 'none', // Evita que interfieran con futuros clicks
+  },
   actionsContainer: { flexDirection: 'row', alignItems: 'center', gap: 16 },
   iconBadgeContainer: { position: 'relative', padding: 4 },
   badge: {
@@ -190,12 +265,12 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     borderColor: '#9d0000',
   },
-  miniAvatarLogo: {
+  blockedProfileContainer: {
     width: 36,
-    height: 36, 
-    borderRadius: 18, 
-    borderWidth: 1,
-    overflow: 'hidden', 
-    resizeMode: 'cover'
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#ccc',
+    justifyContent: 'center',
+    alignItems: 'center',
   },
 });

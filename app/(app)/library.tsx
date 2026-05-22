@@ -2,14 +2,21 @@ import { GlobalAlertRef } from '@/src/components/GlobalAlert';
 import Typewriter from '@/src/components/Typewriter';
 import { supabase } from '@/src/lib/supabase';
 import { Ionicons } from '@expo/vector-icons';
+import { File, Paths } from 'expo-file-system';
+import * as FileSystemLegacy from 'expo-file-system/legacy';
+import * as IntentLauncher from 'expo-intent-launcher';
+import * as Sharing from 'expo-sharing';
 import * as WebBrowser from 'expo-web-browser';
 import React, { useEffect, useState } from 'react';
 import {
     ActivityIndicator,
     FlatList,
+    Image,
+    Linking,
     Modal,
     Platform,
     RefreshControl,
+    ScrollView,
     StyleSheet,
     Text,
     TextInput,
@@ -18,7 +25,6 @@ import {
     View
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { WebView } from 'react-native-webview';
 
 export default function LibraryScreen() {
     const insets = useSafeAreaInsets();
@@ -28,22 +34,72 @@ export default function LibraryScreen() {
     const [loading, setLoading] = useState(true);
     const isDark = useColorScheme() === 'dark';
 
-    // Estados para el visor interno
-    const [viewerUrl, setViewerUrl] = useState<string | null>(null);
-    const [currentProjectTitle, setCurrentProjectTitle] = useState('');
+    // Estados para el modal de detalles de la obra
+    const [selectedProject, setSelectedProject] = useState<any | null>(null);
+    const [currentUserId, setCurrentUserId] = useState<string | null>(null);
 
     const fetchScripts = async () => {
         setLoading(true);
         try {
+            // Obtener el usuario actual primero para poder ordenar correctamente
+            const { data: { user } } = await supabase.auth.getUser();
+            const uid = user?.id || null;
+            if (uid) setCurrentUserId(uid);
+
             const { data, error } = await supabase
                 .from('projects')
-                .select('id, title, script_url, theme_color')
+                .select(`
+                    id, 
+                    title, 
+                    script_url, 
+                    theme_color, 
+                    project_characters (
+                        character_name, 
+                        description,
+                        invitation_status,
+                        assigned_profile_id,
+                        image_ref_url,
+                        video_ref_url,
+                        profiles (
+                            username,
+                            avatar_url
+                        )
+                    )
+                `)
                 .eq('status', 'Activo')
                 .not('script_url', 'is', null);
 
             if (error) throw error;
-            setScripts(data || []);
-            setFilteredScripts(data || []);
+
+            const scriptsFormateados = (data || []).map(project => {
+                // Mapeamos los personajes de la relación
+                let listaPersonajes = (project.project_characters || []).map((char: any) => ({
+                    character_name: char.character_name,
+                    description: char.description,
+                    assigned_profile_id: char.assigned_profile_id,
+                    image_ref_url: char.image_ref_url,
+                    video_ref_url: char.video_ref_url,
+                    username: char.profiles?.username || 'Sin asignar',
+                    avatar_url: char.profiles?.avatar_url || null
+                }));
+
+                // Ordenar para que el personaje del usuario quede HASTA ARRIBA
+                if (uid) {
+                    listaPersonajes.sort((a, b) => {
+                        if (a.assigned_profile_id === uid) return -1;
+                        if (b.assigned_profile_id === uid) return 1;
+                        return 0;
+                    });
+                }
+
+                return {
+                    ...project,
+                    personajes: listaPersonajes
+                };
+            });
+
+            setScripts(scriptsFormateados);
+            setFilteredScripts(scriptsFormateados);
         } catch (error) {
             console.error("Error:", error);
         } finally {
@@ -60,64 +116,153 @@ export default function LibraryScreen() {
         setFilteredScripts(filtered);
     }, [searchQuery, scripts]);
 
-    // Abre el visor sin salir de la app
-    const abrirVisorInterno = async (scriptPath: string, title: string) => {
-        try {
-            setLoading(true);
-            setCurrentProjectTitle(title);
+    // Manejador de enlaces externos con Advertencia de Salida
+    const manejarEnlaceExterno = (url: string) => {
+        if (!url) return;
 
-        // 1. Creamos una URL firmada con disposición "inline" para evitar la descarga automática
-        const { data, error } = await supabase.storage
+        let urlValida = url.trim();
+
+        // Validamos y formateamos el protocolo
+        if (!urlValida.startsWith('http://') && !urlValida.startsWith('https://') && !urlValida.includes('.')) {
+            const { data } = supabase.storage.from('project_scripts').getPublicUrl(urlValida);
+            urlValida = data.publicUrl;
+        } else if (!urlValida.startsWith('http://') && !urlValida.startsWith('https://')) {
+            urlValida = `https://${urlValida}`;
+        }
+
+        GlobalAlertRef.show({
+            title: 'Saldrás de la aplicación',
+            message: '¿Estás seguro de que quieres abrir este enlace fuera de StageBook?',
+            type: 'warning',
+            buttons: [
+                { 
+                    text: 'Cancelar', 
+                    style: 'cancel' 
+                },
+                { 
+                    text: 'Abrir enlace', 
+                    style: 'destructive', 
+                    onPress: async () => {
+                        try {
+                            await Linking.openURL(urlValida);
+                        } catch (linkingError) {
+                            console.warn("Linking falló, usando WebBrowser como respaldo:", linkingError);
+                            try {
+                                await WebBrowser.openBrowserAsync(urlValida);
+                            } catch (browserError) {
+                                console.error("Ambos métodos fallaron de manera absoluta:", browserError);
+                                GlobalAlertRef.show({
+                                    title: 'Error de apertura',
+                                    message: 'No se pudo abrir el enlace de manera externa.',
+                                    type: 'error'
+                                });
+                            }
+                        }
+                    } 
+                }
+            ]
+        });
+    };
+
+    const descargarLibreto = async (scriptPath: string) => {
+        const { data } = supabase.storage.from('project_scripts').getPublicUrl(scriptPath);
+        manejarEnlaceExterno(data.publicUrl);
+    };
+
+const abrirVisorExterno = async (scriptPath: string, title: string) => {
+    try {
+        setLoading(true);
+        setSelectedProject(null);
+
+        const { data } = supabase.storage
             .from('project_scripts')
-            .createSignedUrl(scriptPath, 3600);
+            .getPublicUrl(scriptPath);
 
-        if (error) throw error;
+        const urlOriginal = data.publicUrl;
 
-        let finalUrl = data.signedUrl;
+        const extension = scriptPath.split('.').pop() || 'pdf';
+        const nombreLimpio = title.replace(/[^a-zA-Z0-9]/g, '_');
 
-        const lowerPath = scriptPath.toLowerCase();
-        if (lowerPath.endsWith('.pdf') || lowerPath.endsWith('.docx') || lowerPath.endsWith('.doc')) {
-            finalUrl = `https://docs.google.com/viewer?embedded=true&url=${encodeURIComponent(data.signedUrl)}`;
+        const archivoLocal = new File(
+            Paths.cache,
+            `${nombreLimpio}.${extension}`
+        );
+
+        // Descargar si no existe
+        if (!archivoLocal.exists) {
+            await File.downloadFileAsync(urlOriginal, archivoLocal);
         }
 
-        // 2. Android: Google Docs Viewer es necesario para renderizar PDFs en WebView
-        if (Platform.OS === 'android' && scriptPath.toLowerCase().endsWith('.pdf')) {
-            finalUrl = `https://docs.google.com/viewer?embedded=true&url=${encodeURIComponent(data.signedUrl)}`;
-        }
+        // MIME TYPE
+      let mimeType = 'application/pdf';
 
-        setViewerUrl(finalUrl);
+if (extension === 'docx') {
+    mimeType =
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+}
+
+if (extension === 'doc') {
+    mimeType = 'application/msword';
+}
+
+if (Platform.OS === 'android') {
+
+    const contentUri = await FileSystemLegacy.getContentUriAsync(
+        archivoLocal.uri
+    );
+
+    await IntentLauncher.startActivityAsync(
+        'android.intent.action.VIEW',
+        {
+            data: contentUri,
+            flags: 268435457,
+            type: mimeType,
+        }
+    );
+
+} else {
+
+    // iPhone / otros
+    await Sharing.shareAsync(archivoLocal.uri, {
+        mimeType,
+        dialogTitle: `Abrir libreto: ${title}`,
+    });
+
+}
+
     } catch (error) {
-        console.error("Error al generar vista previa:", error);
-           GlobalAlertRef.show({
+        console.error("Error:", error);
+
+        GlobalAlertRef.show({
             title: 'Error',
-            message: 'No se pudo cargar la vista previa del libreto.',
+            message: 'No se pudo abrir el documento.',
             type: 'error'
         });
+
     } finally {
         setLoading(false);
     }
 };
-    const descargarLibreto = async (scriptPath: string) => {
-        const { data } = supabase.storage.from('project_scripts').getPublicUrl(scriptPath);
-        await WebBrowser.openBrowserAsync(data.publicUrl);
-    };
-  const dynamicBg = isDark ? '#121212' : '#dedede';
-  const dynamicText = isDark ? '#ded1b8' : '#000000'; 
-  const cardBg = isDark ? '#1e1e1e' : '#bebebe'; 
-  const titles = isDark ? '#cc00ff' : '#9c0000';
-  const typewriter = isDark ? '#ded1b8' : '#776837';
+    
+    const dynamicBg = isDark ? '#121212' : '#dedede';
+    const cardBg = isDark ? '#1e1e1e' : '#fff'; 
+    const dynamicText = isDark ? '#fff' : '#000';
+    const secondaryText = isDark ? '#a1a1aa' : '#52525b';
+    const borderCol = isDark ? '#27272a' : '#e4e4e7';
+    const titles = isDark ? '#cc00ff' : '#9c0000';
+    const typewriter = isDark ? '#ded1b8' : '#776837';
 
     const renderItem = ({ item }: { item: any }) => (
         <TouchableOpacity 
-            onPress={() => abrirVisorInterno(item.script_url, item.title)}
-            style={[styles.card, { backgroundColor: isDark ? '#1e1e1e' : '#fff' }]}
+            onPress={() => setSelectedProject(item)} 
+            style={[styles.card, { backgroundColor: cardBg }]}
         >
             <View style={[styles.iconContainer, { backgroundColor: (item.theme_color || '#dc2626') + '20' }]}>
                 <Ionicons name="document-text" size={24} color={item.theme_color || '#dc2626'} />
             </View>
             
             <View style={styles.cardInfo}>
-                <Text style={[styles.title, { color: isDark ? '#fff' : '#000' }]}>{item.title}</Text>
+                <Text style={[styles.title, { color: dynamicText }]}>{item.title}</Text>
                 <Text style={styles.subtitle} numberOfLines={1}>{item.script_url}</Text>
             </View>
 
@@ -133,11 +278,7 @@ export default function LibraryScreen() {
     return (
         <View style={[styles.container, { backgroundColor: dynamicBg }]}>
             <View style={[styles.headerWrapper, { paddingTop: insets.top + 10 }]}>
-                <Typewriter 
-                text="BIBLIOTECA" 
-                speed={80} 
-                style={[styles.headerTitle, { color: typewriter }]} 
-                />
+                <Typewriter text="BIBLIOTECA" speed={80} style={[styles.headerTitle, { color: typewriter }]} />
             </View>
 
             <View style={styles.header}>
@@ -145,7 +286,7 @@ export default function LibraryScreen() {
                 <View style={[styles.searchContainer, { backgroundColor: isDark ? '#1e1e1e' : '#eee' }]}>
                     <Ionicons name="search" size={20} color="#888" />
                     <TextInput
-                        style={[styles.searchInput, { color: isDark ? '#fff' : '#000' }]}
+                        style={[styles.searchInput, { color: dynamicText }]}
                         placeholder="Buscar por título..."
                         placeholderTextColor="#888"
                         value={searchQuery}
@@ -153,6 +294,12 @@ export default function LibraryScreen() {
                     />
                 </View>
             </View>
+
+            {loading && (
+                <View style={styles.loaderContainer}>
+                    <ActivityIndicator size="large" color="#dc2626" />
+                </View>
+            )}
 
             <FlatList
                 data={filteredScripts}
@@ -163,44 +310,131 @@ export default function LibraryScreen() {
                 ListEmptyComponent={<Text style={styles.emptyText}>No hay libretos activos.</Text>}
             />
 
-            {/* MODAL DEL LECTOR INTERNO */}
-            <Modal visible={!!viewerUrl} animationType="slide" presentationStyle="fullScreen">
-                <View style={{ flex: 1, backgroundColor: isDark ? '#121212' : '#fff' }}>
-                    <View style={[styles.viewerHeader, { borderBottomColor: isDark ? '#333' : '#eee' }]}>
-                        <TouchableOpacity onPress={() => setViewerUrl(null)} style={styles.closeBtn}>
-                            <Ionicons name="close" size={28} color={isDark ? "#fff" : "#000"} />
-                        </TouchableOpacity>
+            {/* MODAL DETALLES DEL PROYECTO Y PERSONAJES */}
+            <Modal visible={!!selectedProject} animationType="fade" transparent={true}>
+                <View style={styles.modalOverlay}>
+                    <View style={[styles.infoModalContainer, { backgroundColor: cardBg, borderColor: borderCol }]}>
                         
-                        <View style={{ flex: 1, alignItems: 'center' }}>
-                            <Text style={[styles.viewerTitle, { color: isDark ? '#fff' : '#000' }]} numberOfLines={1}>
-                                {currentProjectTitle}
+                        <View style={styles.infoModalHeader}>
+                            <Text style={[styles.infoModalTitle, { color: dynamicText }]}>
+                                {selectedProject?.title}
                             </Text>
-                            <Text style={styles.viewerSubtitle}>Modo Lectura</Text>
+                            <TouchableOpacity onPress={() => setSelectedProject(null)} style={styles.infoCloseBtn}>
+                                <Ionicons name="close-circle" size={26} color={secondaryText} />
+                            </TouchableOpacity>
                         </View>
 
-                        {/* Espacio para futuros botones: "Ensayo Guiado" */}
-                        <TouchableOpacity style={styles.toolBtn}>
-                             <Ionicons name="mic-outline" size={24} color="#dc2626" />
-                        </TouchableOpacity>
-                    </View>
-                    
-                    {viewerUrl && (
-                        <WebView 
-                            source={{ uri: viewerUrl }} 
-                            style={{ flex: 1 }}
-                            startInLoadingState={true}
-                            originWhitelist={['*']}
-                            allowsInlineMediaPlayback={true}
-                            javaScriptEnabled={true}
-                            userAgent='="Mozilla/5.0'
-                            renderLoading={() => (
-                                <View style={styles.loaderContainer}>
-                                    <ActivityIndicator size="large" color="#dc2626" />
-                                    <Text style={{ color: isDark ? '#888' : '#666', marginTop: 10 }}>Preparando libreto...</Text>
-                                </View>
+                        {selectedProject?.personajes && !selectedProject.personajes.some((char: any) => char.assigned_profile_id === currentUserId) && (
+                            <View style={[styles.warningBanner, { backgroundColor: '#dc262620', borderColor: '#dc2626' }]}>
+                                <Ionicons name="alert-circle-outline" size={18} color="#dc2626" />
+                                <Text style={[styles.warningBannerText, { color: isDark ? '#ff6b6b' : '#9c0000' }]}>
+                                    No apareces en el elenco de esta producción.
+                                </Text>
+                            </View>
+                        )}
+
+                        <Text style={[styles.infoSectionLabel, { color: selectedProject?.theme_color || '#dc2626', marginTop: 5 }]}>
+                            ELENCO Y REPARTO
+                        </Text>
+
+                        <ScrollView style={styles.charactersScroll} contentContainerStyle={{ paddingBottom: 15 }}>
+                            {selectedProject?.personajes && selectedProject.personajes.length > 0 ? (
+                                selectedProject.personajes.map((char: any, index: number) => {
+                                    const esMiPapel = char.assigned_profile_id === currentUserId;
+
+                                    return (
+                                        <View 
+                                            key={index} 
+                                            style={[
+                                                styles.infoCharCard, 
+                                                { borderColor: borderCol },
+                                                esMiPapel && { backgroundColor: (selectedProject?.theme_color || '#7C3AED') + '15', borderRadius: 12 }
+                                            ]}
+                                        >
+                                            <View style={styles.avatarContainer}>
+                                                {char.avatar_url ? (
+                                                    <Image source={{ uri: char.avatar_url }} style={styles.avatarImage} />
+                                                ) : (
+                                                    <View style={[styles.avatarPlaceholder, { backgroundColor: isDark ? '#27272a' : '#e4e4e7' }]}>
+                                                        <Ionicons name="person" size={16} color={secondaryText} />
+                                                    </View>
+                                                )}
+                                            </View>
+
+                                            <View style={styles.charDetails}>
+                                                <View style={styles.charMetaRow}>
+                                                    <Text style={[styles.charUsername, { color: dynamicText }]}>
+                                                        @{char.username}
+                                                    </Text>
+                                                    {esMiPapel && (
+                                                        <Text style={[styles.myRoleTag, { color: selectedProject?.theme_color || '#7C3AED' }]}>
+                                                            (Tu papel) ✨
+                                                        </Text>
+                                                    )}
+                                                </View>
+                                                
+                                                <Text style={[styles.charRoleName, { color: secondaryText }]}>
+                                                    Interpreta a: <Text style={{ fontWeight: 'bold', color: dynamicText }}>{char.character_name}</Text>
+                                                </Text>
+
+                                                {esMiPapel && char.description ? (
+                                                    <Text style={[styles.charDescriptionText, { color: secondaryText }]}>
+                                                        {char.description}
+                                                    </Text>
+                                                ) : null}
+
+                                                {esMiPapel && (char.image_ref_url || char.video_ref_url) ? (
+                                                    <View style={styles.referencesRow}>
+                                                        {char.image_ref_url ? (
+                                                            <TouchableOpacity 
+                                                                style={[styles.refChip, { backgroundColor: isDark ? '#27272a' : '#f4f4f5' }]}
+                                                                onPress={() => manejarEnlaceExterno(char.image_ref_url)}
+                                                            >
+                                                                <Ionicons name="image-outline" size={14} color="#7C3AED" />
+                                                                <Text style={[styles.refChipText, { color: dynamicText }]}>Imagen ref.</Text>
+                                                            </TouchableOpacity>
+                                                        ) : null}
+
+                                                        {char.video_ref_url ? (
+                                                            <TouchableOpacity 
+                                                                style={[styles.refChip, { backgroundColor: isDark ? '#27272a' : '#f4f4f5' }]}
+                                                                onPress={() => manejarEnlaceExterno(char.video_ref_url)}
+                                                            >
+                                                                <Ionicons name="videocam-outline" size={14} color="#dc2626" />
+                                                                <Text style={[styles.refChipText, { color: dynamicText }]}>Video ref.</Text>
+                                                            </TouchableOpacity>
+                                                        ) : null}
+                                                    </View>
+                                                ) : null}
+                                            </View>
+                                        </View>
+                                    );
+                                })
+                            ) : (
+                                <Text style={[styles.emptyText, { marginTop: 20 }]}>No hay personajes registrados.</Text>
                             )}
-                        />
-                    )}
+                        </ScrollView>
+
+                        <View style={styles.infoActionContainer}>
+                            {/* CAMBIO: Llama directamente a la nueva función compartida externa */}
+                            <TouchableOpacity 
+                                style={[styles.actionBtn, { backgroundColor: selectedProject?.theme_color || '#7C3AED' }]}
+                                onPress={() => abrirVisorExterno(selectedProject.script_url, selectedProject.title)}
+                            >
+                                <Ionicons name="book-outline" size={18} color="#fff" />
+                                <Text style={styles.actionBtnText}>VER TEXTO</Text>
+                            </TouchableOpacity>
+
+                            <TouchableOpacity 
+                                style={[styles.actionBtn, styles.actionBtnOutline, { borderColor: borderCol }]}
+                                onPress={() => descargarLibreto(selectedProject.script_url)}
+                            >
+                                <Ionicons name="download-outline" size={18} color="#dc2626" />
+                                <Text style={[styles.actionBtnText, { color: '#dc2626' }]}>DESCARGAR</Text>
+                            </TouchableOpacity>
+                        </View>
+
+                    </View>
                 </View>
             </Modal>
         </View>
@@ -209,7 +443,7 @@ export default function LibraryScreen() {
 
 const styles = StyleSheet.create({
     container: { flex: 1 },
-    header: { padding: 20, paddingTop: 60 },
+    header: { padding: 20, paddingTop: 10 },
     headerTitle: { fontSize: 28, fontWeight: 'bold', marginBottom: 15 },
     searchContainer: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 15, height: 45, borderRadius: 12 },
     searchInput: { flex: 1, marginLeft: 10, fontSize: 16 },
@@ -219,25 +453,105 @@ const styles = StyleSheet.create({
     title: { fontSize: 17, fontWeight: 'bold' },
     subtitle: { fontSize: 13, color: '#888', marginTop: 2 },
     downloadBtn: { padding: 8 },
-    viewerHeader: { 
-        flexDirection: 'row', 
+    
+    loaderContainer: { 
+        justifyContent: 'center', 
         alignItems: 'center', 
-        justifyContent: 'space-between', 
-        paddingTop: 50, 
-        paddingBottom: 15, 
-        paddingHorizontal: 20,
-        borderBottomWidth: 1,
+        paddingVertical: 20 
     },
-    closeBtn: { width: 40 },
-    toolBtn: { width: 40, alignItems: 'flex-end' },
-    viewerTitle: { fontWeight: 'bold', fontSize: 16, textTransform: 'uppercase' },
-    viewerSubtitle: { fontSize: 10, color: '#dc2626', fontWeight: 'bold' },
-    loaderContainer: { ...StyleSheet.absoluteFillObject, justifyContent: 'center', alignItems: 'center', backgroundColor: 'transparent' },
     emptyText: { textAlign: 'center', marginTop: 50, color: '#888' },
-    headerContainer: { alignItems: 'center', marginBottom: 40, justifyContent: 'center' },
-    headerWrapper: { 
-        alignItems: 'center', 
+    headerWrapper: { alignItems: 'center', justifyContent: 'center', width: '100%' },
+
+    modalOverlay: {
+        flex: 1,
+        backgroundColor: 'rgba(0,0,0,0.6)',
         justifyContent: 'center',
-        width: '100%',
+        alignItems: 'center',
+        padding: 20
     },
+    infoModalContainer: {
+        width: '100%',
+        maxHeight: '75%',
+        borderRadius: 24,
+        padding: 24,
+        borderWidth: 1,
+        elevation: 10,
+    },
+    infoModalHeader: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'flex-start',
+        marginBottom: 15
+    },
+    infoModalTitle: {
+        fontSize: 22,
+        fontWeight: 'bold',
+        flex: 1,
+        marginRight: 10
+    },
+    infoCloseBtn: { padding: 2 },
+    infoSectionLabel: {
+        fontSize: 12,
+        fontWeight: 'bold',
+        letterSpacing: 1,
+        marginBottom: 10
+    },
+    charactersScroll: { marginVertical: 10 },
+    infoCharCard: {
+        flexDirection: 'row',
+        alignItems: 'flex-start',
+        borderBottomWidth: 1,
+        paddingVertical: 12,
+        paddingHorizontal: 6,
+    },
+    avatarContainer: { marginRight: 14, marginTop: 2 },
+    avatarImage: { width: 44, height: 44, borderRadius: 22, backgroundColor: '#ccc' },
+    avatarPlaceholder: { width: 44, height: 44, borderRadius: 22, justifyContent: 'center', alignItems: 'center' },
+    charDetails: { flex: 1 },
+    charMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+    charUsername: { fontSize: 14, fontWeight: '700' },
+    myRoleTag: { fontSize: 11, fontWeight: 'bold' },
+    charRoleName: { fontSize: 13, marginTop: 2 },
+    charDescriptionText: { fontSize: 11, marginTop: 5, fontStyle: 'italic' },
+    infoActionContainer: { flexDirection: 'row', gap: 12, marginTop: 15 },
+    actionBtn: {
+        flex: 1,
+        flexDirection: 'row',
+        height: 48,
+        borderRadius: 12,
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 8
+    },
+    actionBtnOutline: { backgroundColor: 'transparent', borderWidth: 1 },
+    actionBtnText: { color: '#fff', fontWeight: 'bold', fontSize: 14 },
+    warningBanner: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        padding: 10,
+        borderRadius: 10,
+        borderWidth: 1,
+        marginBottom: 10,
+        gap: 8,
+    },
+    warningBannerText: { fontSize: 13, fontWeight: '600', flex: 1 },
+    
+    referencesRow: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 8,
+        marginTop: 8
+    },
+    refChip: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 4,
+        paddingHorizontal: 10,
+        paddingVertical: 6,
+        borderRadius: 8,
+    },
+    refChipText: {
+        fontSize: 11,
+        fontWeight: '500'
+    }
 });
