@@ -7,6 +7,7 @@ import { supabase } from '@/src/lib/supabase';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useIsFocused } from '@react-navigation/native';
 import { decode } from 'base64-arraybuffer';
+import * as FileSystem from 'expo-file-system/legacy';
 import * as ImagePicker from 'expo-image-picker';
 import { useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
@@ -152,59 +153,53 @@ export default function SettingsScreen() {
     }
   }
 
-  async function uploadAvatar(fileUri: string) {
-    if (!userId) return;
-    try {
-      setLoading(true);
+async function uploadAvatar(fileUri: string) {
+  if (!userId) return;
 
-      // ==========================================================
-      // 1. NUEVA ESTRUCTURA DE CARPETAS
-      // ==========================================================
-      const FileSystem = require('expo-file-system/legacy');
-      const base64Data = await FileSystem.readAsStringAsync(fileUri, { encoding: 'base64' });
+  try {
+    setLoading(true);
 
-      const fileExt = fileUri.split('.').pop() || 'jpg';
-      const timestamp = Date.now();
-      
-      // Guardamos dentro de la carpeta del usuario: userId/userId_timestamp.ext
-      const fileName = `${userId}_${timestamp}.${fileExt}`;
-      const filePath = `${userId}/${fileName}`; 
+    // Ya no hay 'require' aquí adentro interrumpiendo el hilo de ejecución
+    const base64Data = await FileSystem.readAsStringAsync(fileUri, {
+      encoding: FileSystem.EncodingType.Base64, // Es más seguro usar la constante nativa
+    });
 
-      // ==========================================================
-      // 2. PROCESO DE SUBIDA
-      // ==========================================================
-      const { error: uploadError } = await supabase.storage
-        .from('avatars')
-        .upload(filePath, decode(base64Data), {
-          upsert: true,
-          contentType: `image/${fileExt}`
-        });
+    console.log("¡Imagen codificada en Base64 de forma estable!");
 
-      if (uploadError) throw uploadError;
+    const fileExt = fileUri.split('.').pop() || 'jpg';
+    const fileName = `${userId}_${Date.now()}.${fileExt}`;
+    const filePath = `${fileName}`;
 
-      // 3. Obtener la nueva URL pública
-      const { data: { publicUrl } } = supabase.storage
-        .from('avatars')
-        .getPublicUrl(filePath);
-
-      // 4. Actualizar el estado local (apunta a la nueva imagen de la carpeta)
-      setAvatarUrl(publicUrl);
-      
-      GlobalAlertRef.show({
-        title: '¡Imagen lista!',
-        message: 'Foto cargada temporalmente. No olvides presionar "GUARDAR CAMBIOS" para confirmar.',
-        type: 'success'
+    const { error: uploadError } = await supabase.storage
+      .from('avatars')
+      .upload(filePath, decode(base64Data), {
+        upsert: true,
+        contentType: `image/${fileExt}`
       });
-    } catch (error: any) {
-       GlobalAlertRef.show({
-        title: 'Error de subida',
-        message: 'El túnel o el storage rechazó la petición',
-        type: 'error'
-      });
-    } finally {
-      setLoading(false);
-    }
+
+    if (uploadError) throw uploadError;
+
+    const { data: { publicUrl } } = supabase.storage
+      .from('avatars')
+      .getPublicUrl(filePath);
+
+    setAvatarUrl(publicUrl);
+    
+    GlobalAlertRef.show({
+      title: '¡Imagen lista!',
+      message: 'Foto cargada temporalmente. No olvides presionar "GUARDAR CAMBIOS" para confirmar.',
+      type: 'success'
+    });
+  } catch (error: any) {
+     GlobalAlertRef.show({
+      title: 'Error de subida',
+      message: 'El túnel o el storage rechazó la petición',
+      type: 'error'
+    });
+  } finally {
+    setLoading(false);
   }
+}
 
   async function updateProfile() {
     if (!userId) return;
