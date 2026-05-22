@@ -156,10 +156,36 @@ export default function SettingsScreen() {
     if (!userId) return;
     try {
       setLoading(true);
+
+      // ==========================================================
+      // 1. LIMPIEZA: Eliminar la foto anterior si existe en el estado
+      // ==========================================================
+      if (avatarUrl) {
+        // Extraemos el nombre del archivo de la URL pública actual
+        // Ejemplo: https://.../avatars/tu_file.jpg -> tu_file.jpg
+        const oldFileName = avatarUrl.split('/').pop();
+        
+        if (oldFileName) {
+          const { error: deleteError } = await supabase.storage
+            .from('avatars')
+            .remove([oldFileName]);
+
+          if (deleteError) {
+            console.log("Aviso: No se pudo borrar el archivo anterior del storage:", deleteError.message);
+          } else {
+            console.log("Archivo anterior eliminado del Storage con éxito.");
+          }
+        }
+      }
+
+      // ==========================================================
+      // 2. PROCESO DE SUBIDA DE LA NUEVA FOTO
+      // ==========================================================
       const FileSystem = require('expo-file-system/legacy');
       const base64Data = await FileSystem.readAsStringAsync(fileUri, { encoding: 'base64' });
 
       const fileExt = fileUri.split('.').pop() || 'jpg';
+      // Mantenemos el Date.now() para romper la caché del renderizado
       const fileName = `${userId}_${Date.now()}.${fileExt}`;
       const filePath = `${fileName}`;
 
@@ -172,10 +198,12 @@ export default function SettingsScreen() {
 
       if (uploadError) throw uploadError;
 
+      // 3. Obtener la nueva URL pública
       const { data: { publicUrl } } = supabase.storage
         .from('avatars')
         .getPublicUrl(filePath);
 
+      // 4. Actualizar el estado local
       setAvatarUrl(publicUrl);
       
       GlobalAlertRef.show({
@@ -297,6 +325,13 @@ export default function SettingsScreen() {
             try {
               setLoading(true);
               if (!userId) return;
+
+              if (avatarUrl) {
+                const fileName = avatarUrl.split('/').pop();
+                if (fileName) {
+                  await supabase.storage.from('avatars').remove([fileName]);
+                }
+              }
 
               const { error: dbError } = await supabase.from('profiles').delete().eq('id', userId);
               if (dbError) throw dbError;

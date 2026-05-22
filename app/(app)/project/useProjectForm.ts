@@ -75,21 +75,30 @@ export const useProjectForm = (initialProjectId?: string) => {
     const cargarDatosParaEditar = async (id: string) => {
         const { data, error } = await supabase
             .from('projects')
-            .select('*, project_characters(*)')
+            .select('*, project_characters(*, profiles:assigned_profile_id(username))')
             .eq('id', id)
             .single();
 
         if (data && !error) {
-            setFormData({
-                ...data,
-                personajes: data.project_characters || [],
-                equipo_produccion: data.equipo_produccion || [],
-                tentative_time: data.tentative_time ?? '',
-                location: data.location ?? '',
+        const personajesFormateados = (data.project_characters || []).map((char: any) => {
+            const fotoPerfil = char.profiles?.avatar_url || 'assets/images/Logo_adaptativo.jpg';
 
+            return {
+                ...char,
+                actor_dessigned: char.profiles?.username || '',
+                actor_avatar_url: char.profiles?.avatar_url || ''
+                };
             });
-        }
-    };
+                setFormData({
+                    ...data,
+                    personajes: personajesFormateados,
+                    equipo_produccion: data.equipo_produccion || [],
+                    tentative_time: data.tentative_time ?? '',
+                    location: data.location ?? '',
+
+                });
+            }
+        };
 
 const guardarProyectoEnBaseDeDatos = async () => {
     try {

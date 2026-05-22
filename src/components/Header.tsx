@@ -26,103 +26,104 @@ export const Header: React.FC<HeaderProps> = ({ avatarUrl: initialAvatarUrl }) =
     ? require('../../assets/images/LogoEditado.png')
     : require('../../assets/images/logo.png');
 
-  const [userId, setUserId] = useState<string | null>(null);
   const [hasNotifications, setHasNotifications] = useState(false);
   const [currentAvatarUrl, setCurrentAvatarUrl] = useState<string | null>(initialAvatarUrl);
 
- // 1. EFECTO ULTRA-RÁPIDO: Solo para obtener el ID y el conteo inicial de alertas
-useEffect(() => {
-  let isMounted = true;
+  // Escuchar cambios en tiempo real (Avatar e Invitaciones pendientes)
+  useEffect(() => {
+    let avatarChannel: any;
+    let notificationsChannel: any;
 
-  async function fetchInitialData() {
-    try {
-      // Intentamos usar la sesión actual que es mucho más rápida que getUser() completo
-      const { data: { session } } = await supabase.auth.getSession();
-      const user = session?.user;
-      
-      if (!user && isMounted) {
-        // Fallback seguro si la sesión no ha cargado
-        const { data: { user: freshUser } } = await supabase.auth.getUser();
-        if (freshUser && isMounted) setUserId(freshUser.id);
-        return;
-      }
+    async function setupRealtimeSubscriptions() {
+      try {
+        const { data: { user } } = await supabase.auth.getUser();
+        if (!user) return;
 
-      if (!user || !isMounted) return;
-      setUserId(user.id);
+        // ==========================================
+        // 1. FLUJO DE AVATAR (Tabla: profiles)
+        // ==========================================
+        const { data: profileData } = await supabase
+          .from('profiles')
+          .select('avatar_url')
+          .eq('id', user.id)
+          .single();
 
-      // ⚡ OPTIMIZACIÓN: Quitamos la consulta del perfil aquí. 
-      // Si ya tenemos 'initialAvatarUrl', no necesitamos volver a pedirlo a la DB en el arranque.
-      const { count } = await supabase
-        .from('notifications')
-        .select('*', { count: 'exact', head: true })
-        .eq('user_id', user.id)
-        .eq('is_read', false);
-
-      if (isMounted) {
-        setHasNotifications(count ? count > 0 : false);
-      }
-    } catch (err) {
-      console.log("Error veloz de carga inicial:", err);
-    }
-  }
-
-  fetchInitialData();
-  return () => { isMounted = false; };
-}, []);
-
-// 2. EFECTO EN TIEMPO REAL (Aislado y único por render)
-useEffect(() => {
-  if (!userId) return;
-
-  let isMounted = true;
-  const uniqueRenderId = Date.now();
-  const channelName = `header_realtime_${userId}_${uniqueRenderId}`;
-
-  const realtimeChannel = supabase
-    .channel(channelName)
-    .on(
-      'postgres_changes',
-      { event: 'UPDATE', schema: 'public', table: 'profiles', filter: `id=eq.${userId}` },
-      (payload) => {
-        // Si el usuario cambia su foto en otra pantalla, aquí se actualiza en tiempo real de inmediato
-        if (isMounted && payload.new && 'avatar_url' in payload.new) {
-          setCurrentAvatarUrl(payload.new.avatar_url);
+        if (profileData?.avatar_url) {
+          setCurrentAvatarUrl(profileData.avatar_url);
         }
-      }
-    )
-    .on(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: 'notifications', filter: `user_id=eq.${userId}` },
-      async () => {
-        if (!isMounted) return;
-        const { count: freshCount } = await supabase
-          .from('notifications')
+
+        avatarChannel = supabase
+          .channel(`public:profiles:id=eq.${user.id}`)
+          .on(
+            'postgres_changes',
+            { 
+              event: 'UPDATE', 
+              schema: 'public', 
+              table: 'profiles', 
+              filter: `id=eq.${user.id}` 
+            },
+            (payload) => {
+              if (payload.new && 'avatar_url' in payload.new) {
+                setCurrentAvatarUrl(payload.new.avatar_url);
+              }
+            }
+          )
+          .subscribe();
+
+        // ==========================================
+        // 2. FLUJO DE NOTIFICACIONES (Tabla: project_invitations)
+        // ==========================================
+        // Carga inicial: Verificar si hay invitaciones con estatus 'pending'
+        const { count } = await supabase
+          .from('project_invitations')
           .select('*', { count: 'exact', head: true })
-          .eq('user_id', userId)
-          .eq('is_read', false);
+          .eq('receiver_id', user.id)
+          .eq('status', 'pending');
 
-        if (isMounted) {
-          setHasNotifications(freshCount ? freshCount > 0 : false);
-        }
+        setHasNotifications(count ? count > 0 : false);
+
+        // Suscripción Realtime para nuevas invitaciones o cambios de estatus
+        notificationsChannel = supabase
+          .channel(`public:project_invitations:receiver_id=eq.${user.id}`)
+          .on(
+            'postgres_changes',
+            { 
+              event: '*', 
+              schema: 'public', 
+              table: 'project_invitations', 
+              filter: `receiver_id=eq.${user.id}` 
+            },
+            async () => {
+              // Volvemos a contar de forma precisa las invitaciones pendientes actuales
+              const { count: freshCount } = await supabase
+                .from('project_invitations')
+                .select('*', { count: 'exact', head: true })
+                .eq('receiver_id', user.id)
+                .eq('status', 'pending');
+
+              setHasNotifications(freshCount ? freshCount > 0 : false);
+            }
+          )
+          .subscribe();
+
+      } catch (err) {
+        console.log("Error al configurar Realtime en el Header:", err);
       }
-    );
-
-  realtimeChannel.subscribe((status) => {
-    if (!isMounted && status === 'SUBSCRIBED') {
-      supabase.removeChannel(realtimeChannel);
     }
-  });
 
-  return () => {
-    isMounted = false;
-    supabase.removeChannel(realtimeChannel);
-  };
-}, [userId]);
+    setupRealtimeSubscriptions();
 
-// 3. Sincronizar si el componente padre cambia la prop externamente
-useEffect(() => {
-  setCurrentAvatarUrl(initialAvatarUrl);
-}, [initialAvatarUrl]);
+    // Limpieza de canales al desmontar el componente para evitar memory leaks
+    return () => {
+      if (avatarChannel) supabase.removeChannel(avatarChannel);
+      if (notificationsChannel) supabase.removeChannel(notificationsChannel);
+    };
+  }, []);
+
+  // Sincronizar si el componente padre le pasa una prop actualizada directamente
+  useEffect(() => {
+    setCurrentAvatarUrl(initialAvatarUrl);
+  }, [initialAvatarUrl]);
 
   return (
     <LinearGradient

@@ -9,6 +9,7 @@ import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 
 import {
+    Image,
     KeyboardAvoidingView,
     Platform,
     ScrollView,
@@ -339,42 +340,77 @@ const onDateChange = (event: any, selectedDate?: Date) => {
                     <RenderHeader titulo="3. PERSONAJES Y ELENCO" index={2} icono="people-outline" />
                     {seccionAbierta === 2 && (
                         <View style={styles.accordionContent}>
-                            {formData.personajes.map((char, index) => (
+                            {formData.personajes.map((char, index) => {
+                                // Evaluamos si el string es una URL remota o un archivo local en caché
+                                const esImagenRemota = char.image_ref_url && (
+                                    char.image_ref_url.startsWith('http') || 
+                                    char.image_ref_url.startsWith('file')
+                                );
+
+                                // Si es remota usamos la propiedad URI, si no, cargamos estáticamente el logo adaptativo
+                                const imageSource = esImagenRemota 
+                                    ? { uri: char.image_ref_url }
+                                    : require('@/assets/images/Logo-Adaptativo.jpg');
+
+                                return (
                                     <TouchableOpacity 
                                         key={index} 
-                                        style={[styles.charCard, { backgroundColor: cardBg, borderColor: borderCol }]}
+                                        style={[
+                                            styles.charCard, 
+                                            { 
+                                                backgroundColor: cardBg, 
+                                                borderColor: borderCol, 
+                                                flexDirection: 'row', 
+                                                alignItems: 'center', 
+                                                gap: 12 
+                                            }
+                                        ]}
                                         onPress={() => {
                                             setNuevoChar({
                                                 character_name: char.character_name,
                                                 description: char.description ?? '',
                                                 image_ref_url: char.image_ref_url ?? '',
                                                 video_ref_url: char.video_ref_url ?? '',
-                                                actor_dessigned: char.actor_dessigned??'',
+                                                actor_dessigned: char.actor_dessigned ?? '',
                                                 assigned_profile_id: char.assigned_profile_id ?? null
                                             });
                                             setEditingCharIndex(index);
                                             setShowModalPersonaje(true);
                                         }}
                                     >
-                                    <View style={{ flex: 1 }}>
-                                        <Text style={{ color: dynamicText, fontWeight: 'bold' }}>
-                                            @{char.actor_dessigned} <Text style={{ fontWeight: 'normal', color: secondaryText }}>- {char.character_name}</Text>
-                                        </Text>
-                                        {char.description ? (
-                                            <Text style={{ color: secondaryText, fontSize: 11 }}>{char.description}</Text>
-                                        ) : null}
-                                    </View>
-                                    <TouchableOpacity 
-                                        onPress={(e) => {
-                                            e.stopPropagation(); 
-                                            eliminarPersonaje(index);
-                                        }}
-                                        style={{ padding: 5 }}
-                                    >
-                                        <Ionicons name="trash-outline" size={20} color="#dc2626" />
+                                        {/* Renderizado de la Foto de Perfil o Logo de Respaldo */}
+                                        <Image 
+                                            source={imageSource} 
+                                            style={{ 
+                                                width: 30, 
+                                                height: 30, 
+                                                borderRadius: 20, 
+                                                backgroundColor: isDark ? '#27272a' : '#e4e4e7' 
+                                            }} 
+                                            resizeMode="cover"
+                                        />
+
+                                        <View style={{ flex: 1 }}>
+                                            <Text style={{ color: dynamicText, fontWeight: 'bold' }}>
+                                                {char.actor_dessigned ? `@${char.actor_dessigned}` : 'Sin asignar'} <Text style={{ fontWeight: 'normal', color: secondaryText }}>- {char.character_name}</Text>
+                                            </Text>
+                                            {char.description ? (
+                                                <Text style={{ color: secondaryText, fontSize: 11 }} numberOfLines={1}>{char.description}</Text>
+                                            ) : null}
+                                        </View>
+
+                                        <TouchableOpacity 
+                                            onPress={(e) => {
+                                                e.stopPropagation(); 
+                                                eliminarPersonaje(index);
+                                            }}
+                                            style={{ padding: 5 }}
+                                        >
+                                            <Ionicons name="trash-outline" size={20} color="#dc2626" />
+                                        </TouchableOpacity>
                                     </TouchableOpacity>
-                                </TouchableOpacity>
-                            ))}
+                                );
+                            })}
 
                             <TouchableOpacity 
                                 style={styles.addMemberRow} 

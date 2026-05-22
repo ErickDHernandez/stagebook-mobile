@@ -1,22 +1,66 @@
 import { supabase } from '@/src/lib/supabase';
-import { Session } from '@supabase/supabase-js';
+import { Session, User } from '@supabase/supabase-js';
 import { Stack, useRouter, useSegments } from 'expo-router';
-import React, { useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useState } from 'react';
 import { ActivityIndicator, useColorScheme, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+// 1. CREAMOS EL CONTEXTO DE AUTENTICACIÓN
+interface AuthContextType {
+  session: Session | null;
+  user: User | null;
+  userId: string | null;
+  avatarUrl: string | null;
+}
+
+const AuthContext = createContext<AuthContextType>({
+  session: null,
+  user: null,
+  userId: null,
+  avatarUrl: null,
+});
+
+// Hook personalizado para usarlo fácilmente
+export const useAuth = () => useContext(AuthContext);
+
 export default function RootLayout() {
   const [session, setSession] = useState<Session | null>(null);
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [initialized, setInitialized] = useState(false);
   const segments = useSegments();
   const router = useRouter();
   const scheme = useColorScheme();
   const isDark = scheme === 'dark';
 
-  // Escucha cambios de sesión
+  // 2. ESCUCHA CAMBIOS DE SESIÓN Y TRAE SU AVATAR DE INMEDIATO
   useEffect(() => {
-    const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
-      setSession(session);
+    // Función para obtener datos extras como el avatar cuando el usuario cambia
+    async function fetchUserProfile(userId: string) {
+      try {
+        const { data, error } = await supabase
+          .from('profiles')
+          .select('avatar_url')
+          .eq('id', userId)
+          .single();
+        
+        if (!error && data) {
+          setAvatarUrl(data.avatar_url);
+        }
+      } catch (e) {
+        console.log("Error trayendo perfil en Layout", e);
+      }
+    }
+
+    const { data: authListener } = supabase.auth.onAuthStateChange(async (_event, currentSession) => {
+      setSession(currentSession);
+      
+      if (currentSession?.user) {
+        // Traemos el avatar una sola vez desde la raíz
+        await fetchUserProfile(currentSession.user.id);
+      } else {
+        setAvatarUrl(null);
+      }
+      
       setInitialized(true);
     });
 
@@ -32,9 +76,8 @@ export default function RootLayout() {
     const isPerfilScreen = segments[0] === 'perfilScreen';
     const isNotificationScreen = (segments as string[]).includes('notifications');
 
-const isInsideProtectedZone = inAppGroup || isNewProject || isPerfilScreen || isNotificationScreen;
+    const isInsideProtectedZone = inAppGroup || isNewProject || isPerfilScreen || isNotificationScreen;
 
-    // ✨ SOLUCIÓN AL CONGELAMIENTO: Diferimos la navegación al siguiente tick de renderizado
     const timer = setTimeout(() => {
       if (session) {
         if (!isInsideProtectedZone) {
@@ -45,12 +88,11 @@ const isInsideProtectedZone = inAppGroup || isNewProject || isPerfilScreen || is
           router.replace('/(auth)/login');
         }
       }
-    }, 1); // 1ms es suficiente para que el Stack se monte en el árbol nativo
+    }, 1);
 
     return () => clearTimeout(timer);
   }, [session, initialized, segments]);
 
-  // Loading mientras inicializa
   if (!initialized) {
     return (
       <View style={{ flex: 1, justifyContent: 'center', backgroundColor: isDark ? '#121212' : '#fff' }}>
@@ -59,32 +101,22 @@ const isInsideProtectedZone = inAppGroup || isNewProject || isPerfilScreen || is
     );
   }
 
-  // Renderizado del Stack Principal
+  // 3. PROVEEMOS LOS DATOS A TODA LA APP
   return (
-    <SafeAreaProvider>
-      <Stack screenOptions={{ headerShown: false }}>
-        {/* 1. El grupo principal con el Tab Navigator interno */}
-        <Stack.Screen name="(app)" options={{ headerShown: false }} />
-        
-        {/* 2. La pantalla independiente (fuera de las pestañas) */}
-        <Stack.Screen 
-          name="new-project"
-          options={{ 
-            presentation: 'modal', 
-            headerShown: false,
-          }} 
-        />
-        <Stack.Screen 
-          name="(auth)/notifications" 
-          options={{ 
-            headerShown: false, 
-            presentation: 'card'
-          }} 
-        />
-          
-        {/* 3. Flujo de autenticación */}
-        <Stack.Screen name="(auth)/login" options={{ headerShown: false }} />
-      </Stack>
-    </SafeAreaProvider>
+    <AuthContext.Provider value={{
+      session,
+      user: session?.user ?? null,
+      userId: session?.user?.id ?? null,
+      avatarUrl
+    }}>
+      <SafeAreaProvider>
+        <Stack screenOptions={{ headerShown: false }}>
+          <Stack.Screen name="(app)" options={{ headerShown: false }} />
+          <Stack.Screen name="new-project" options={{ presentation: 'modal', headerShown: false }} />
+          <Stack.Screen name="(auth)/notifications" options={{ headerShown: false, presentation: 'card' }} />
+          <Stack.Screen name="(auth)/login" options={{ headerShown: false }} />
+        </Stack>
+      </SafeAreaProvider>
+    </AuthContext.Provider>
   );
 }
