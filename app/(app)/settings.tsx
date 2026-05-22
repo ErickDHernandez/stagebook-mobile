@@ -158,37 +158,21 @@ export default function SettingsScreen() {
       setLoading(true);
 
       // ==========================================================
-      // 1. LIMPIEZA: Eliminar la foto anterior si existe en el estado
-      // ==========================================================
-      if (avatarUrl) {
-        // Extraemos el nombre del archivo de la URL pública actual
-        // Ejemplo: https://.../avatars/tu_file.jpg -> tu_file.jpg
-        const oldFileName = avatarUrl.split('/').pop();
-        
-        if (oldFileName) {
-          const { error: deleteError } = await supabase.storage
-            .from('avatars')
-            .remove([oldFileName]);
-
-          if (deleteError) {
-            console.log("Aviso: No se pudo borrar el archivo anterior del storage:", deleteError.message);
-          } else {
-            console.log("Archivo anterior eliminado del Storage con éxito.");
-          }
-        }
-      }
-
-      // ==========================================================
-      // 2. PROCESO DE SUBIDA DE LA NUEVA FOTO
+      // 1. NUEVA ESTRUCTURA DE CARPETAS
       // ==========================================================
       const FileSystem = require('expo-file-system/legacy');
       const base64Data = await FileSystem.readAsStringAsync(fileUri, { encoding: 'base64' });
 
       const fileExt = fileUri.split('.').pop() || 'jpg';
-      // Mantenemos el Date.now() para romper la caché del renderizado
-      const fileName = `${userId}_${Date.now()}.${fileExt}`;
-      const filePath = `${fileName}`;
+      const timestamp = Date.now();
+      
+      // Guardamos dentro de la carpeta del usuario: userId/userId_timestamp.ext
+      const fileName = `${userId}_${timestamp}.${fileExt}`;
+      const filePath = `${userId}/${fileName}`; 
 
+      // ==========================================================
+      // 2. PROCESO DE SUBIDA
+      // ==========================================================
       const { error: uploadError } = await supabase.storage
         .from('avatars')
         .upload(filePath, decode(base64Data), {
@@ -203,7 +187,7 @@ export default function SettingsScreen() {
         .from('avatars')
         .getPublicUrl(filePath);
 
-      // 4. Actualizar el estado local
+      // 4. Actualizar el estado local (apunta a la nueva imagen de la carpeta)
       setAvatarUrl(publicUrl);
       
       GlobalAlertRef.show({
@@ -326,20 +310,47 @@ export default function SettingsScreen() {
               setLoading(true);
               if (!userId) return;
 
-              if (avatarUrl) {
-                const fileName = avatarUrl.split('/').pop();
-                if (fileName) {
-                  await supabase.storage.from('avatars').remove([fileName]);
+              // 🧽 LIMPIEZA DEL STORAGE (Protegida para que no detenga el flujo)
+              try {
+                const { data: files } = await supabase.storage
+                  .from('avatars')
+                  .list(userId);
+
+                // Solo intentamos borrar si realmente hay archivos válidos dentro
+                if (files && files.length > 0) {
+                  // Filtramos por si acaso viene el archivo fantasma '.emptyFolderPlaceholder'
+                  const validFiles = files.filter(f => f.name !== '.emptyFolderPlaceholder');
+                  
+                  if (validFiles.length > 0) {
+                    const filesToDelete = validFiles.map((file) => `${userId}/${file.name}`);
+                    await supabase.storage.from('avatars').remove(filesToDelete);
+                    console.log("Storage del usuario limpiado.");
+                  }
                 }
+              } catch (storageErr) {
+                // Si falla el storage, solo lo logeamos para que no sature, pero NO detenemos el borrado de cuenta
+                console.log("Aviso: No se pudo limpiar el storage, continuando con el borrado...", storageErr);
               }
 
-              const { error: dbError } = await supabase.from('profiles').delete().eq('id', userId);
+              // 💥 2. BORRADO CRÍTICO DEL PERFIL 💥
+              // Esto ahora se ejecutará pase lo que pase con las fotos
+              const { error: dbError } = await supabase
+                .from('profiles')
+                .delete()
+                .eq('id', userId);
+                
               if (dbError) throw dbError;
 
+              // 3. Salida de la sesión
               await supabase.auth.signOut();
               router.replace('/(auth)/login');
             } catch (error: any) {
-              GlobalAlertRef.show({ title: 'Error de Red', message: 'No se pudo procesar la baja en este momento: ' + error.message, type: 'error' });
+              console.error("Error completo en handleDeleteAccount:", error);
+              GlobalAlertRef.show({ 
+                title: 'Error de Red', 
+                message: 'No se pudo procesar la baja en este momento: ' + error.message, 
+                type: 'error' 
+              });
             } finally {
               setLoading(false);
             }
