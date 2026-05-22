@@ -5,7 +5,7 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 import { ActivityIndicator, useColorScheme, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
-// 1. CREAMOS EL CONTEXTO DE AUTENTICACIÓN
+// 1. CONTEXTO DE AUTENTICACIÓN (Ligero)
 interface AuthContextType {
   session: Session | null;
   user: User | null;
@@ -20,7 +20,6 @@ const AuthContext = createContext<AuthContextType>({
   avatarUrl: null,
 });
 
-// Hook personalizado para usarlo fácilmente
 export const useAuth = () => useContext(AuthContext);
 
 export default function RootLayout() {
@@ -32,9 +31,9 @@ export default function RootLayout() {
   const scheme = useColorScheme();
   const isDark = scheme === 'dark';
 
-  // 2. ESCUCHA CAMBIOS DE SESIÓN Y TRAE SU AVATAR DE INMEDIATO
+  // 2. ESCUCHA DE SESIÓN OPTIMIZADA (No bloqueante)
   useEffect(() => {
-    // Función para obtener datos extras como el avatar cuando el usuario cambia
+    // Buscamos el avatar en segundo plano sin detener la app
     async function fetchUserProfile(userId: string) {
       try {
         const { data, error } = await supabase
@@ -51,23 +50,22 @@ export default function RootLayout() {
       }
     }
 
-    const { data: authListener } = supabase.auth.onAuthStateChange(async (_event, currentSession) => {
+    const { data: authListener } = supabase.auth.onAuthStateChange((_event, currentSession) => {
       setSession(currentSession);
+      // Marcamos como inicializado de inmediato para quitar el loading rápido
+      setInitialized(true); 
       
       if (currentSession?.user) {
-        // Traemos el avatar una sola vez desde la raíz
-        await fetchUserProfile(currentSession.user.id);
+        fetchUserProfile(currentSession.user.id);
       } else {
         setAvatarUrl(null);
       }
-      
-      setInitialized(true);
     });
 
     return () => authListener.subscription.unsubscribe();
   }, []);
 
-  // Redirecciones según sesión
+  // 3. REDIRECCIONES LIMPIAS (Sin setTimeout)
   useEffect(() => {
     if (!initialized) return;
 
@@ -78,21 +76,18 @@ export default function RootLayout() {
 
     const isInsideProtectedZone = inAppGroup || isNewProject || isPerfilScreen || isNotificationScreen;
 
-    const timer = setTimeout(() => {
-      if (session) {
-        if (!isInsideProtectedZone) {
-          router.replace('/(app)');
-        }
-      } else {
-        if (isInsideProtectedZone) {
-          router.replace('/(auth)/login');
-        }
+    if (session) {
+      if (!isInsideProtectedZone) {
+        router.replace('/(app)');
       }
-    }, 1);
-
-    return () => clearTimeout(timer);
+    } else {
+      if (isInsideProtectedZone) {
+        router.replace('/(auth)/login');
+      }
+    }
   }, [session, initialized, segments]);
 
+  // Loading mientras inicializa el estado local (ahora es instantáneo)
   if (!initialized) {
     return (
       <View style={{ flex: 1, justifyContent: 'center', backgroundColor: isDark ? '#121212' : '#fff' }}>
@@ -101,7 +96,6 @@ export default function RootLayout() {
     );
   }
 
-  // 3. PROVEEMOS LOS DATOS A TODA LA APP
   return (
     <AuthContext.Provider value={{
       session,

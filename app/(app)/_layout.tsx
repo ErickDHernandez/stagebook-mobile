@@ -21,9 +21,14 @@ function TabNavigator({ avatarUrl }: { avatarUrl: string | null }) {
   const scheme = useColorScheme();
   const isDark = scheme === 'dark';
 
-  if (Platform.OS === 'android') {
-    NavigationBar.setButtonStyleAsync('light');
-  }
+  // CONTROLADO: Ya no se ejecuta en cada maldito render de la navegación
+  useEffect(() => {
+    if (Platform.OS === 'android') {
+      NavigationBar.setButtonStyleAsync('light').catch(err => 
+        console.log("Error en NavigationBar:", err)
+      );
+    }
+  }, []);
 
   return (
     <View style={{ flex: 1, backgroundColor: '#121212' }}>  
@@ -35,7 +40,6 @@ function TabNavigator({ avatarUrl }: { avatarUrl: string | null }) {
         screenOptions={({ route }) => ({
           tabBarActiveTintColor: '#f80000',
           tabBarInactiveTintColor: isDark ? '#888' : '#666',
-          tabBarAllowFontScaling: false,
           tabBarIndicatorStyle: { backgroundColor: '#f80000', height: 3, marginBottom: insets.bottom > 0 ? insets.bottom : 0, },
           tabBarStyle: {
             backgroundColor: '#121212',
@@ -52,7 +56,6 @@ function TabNavigator({ avatarUrl }: { avatarUrl: string | null }) {
             fontSize: 10,
             fontWeight: 'bold',
             textTransform: 'none',
-            flexWrap: 'nowrap',
           },
           tabBarIcon: ({ color }) => {
             let iconName: ComponentProps<typeof Ionicons>['name'];
@@ -94,24 +97,26 @@ export default function AppLayout() {
 
   useEffect(() => {
     let isMounted = true;
-    let channel: any;
+    let channel: any = null;
 
     const setupAuthAndProfile = async () => {
       try {
         const { data: { user } } = await supabase.auth.getUser();
         if (!user || !isMounted) return;
 
+        // Carga inicial del perfil
         const { data } = await supabase
           .from('profiles')
           .select('avatar_url')
           .eq('id', user.id)
           .single();
 
-        if (data?.avatar_url && isMounted) setAvatarUrl(data.avatar_url);
+        if (data?.avatar_url && isMounted) {
+          setAvatarUrl(data.avatar_url);
+        }
 
+        // OPTIMIZADO: Crear y suscribir directo sin malabares de remover canales fantasmas
         const channelName = `profile_updates_${user.id}`;
-        supabase.removeChannel(supabase.channel(channelName));
-
         channel = supabase.channel(channelName);
 
         channel
@@ -129,7 +134,8 @@ export default function AppLayout() {
               }
             }
           )
-          .subscribe(); // Aseguramos que se suscriba al canal
+          .subscribe();
+          
       } catch (error) {
         console.error("Error en setupAuth:", error);
       }
@@ -147,10 +153,7 @@ export default function AppLayout() {
 
   return (
     <SafeAreaProvider>
-      {/* 1. Flujo de navegación de tus pantallas */}
       <TabNavigator avatarUrl={avatarUrl} />
-      
-      {/* 2. El modal centrado que flotará por encima de todo */}
       <GlobalAlert />
     </SafeAreaProvider>
   );
