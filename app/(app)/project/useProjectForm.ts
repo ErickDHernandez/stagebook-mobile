@@ -275,6 +275,7 @@ export const useProjectForm = (initialProjectId?: string) => {
                             role: 'Actor',
                             status: estadoActual || 'pending', 
                             character_data: { 
+                                character_id: p.id,
                                 character_name: p.character_name,
                                 description: p.description || '' 
                             } 
