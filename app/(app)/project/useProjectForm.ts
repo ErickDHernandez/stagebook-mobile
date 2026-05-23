@@ -18,7 +18,6 @@ interface Personaje {
     video_ref_url?: string;
     assigned_profile_id?: string | null;
     actor_dessigned?: string; 
-    invitation_status?: string | null;
     actor_avatar_url: string;
 }
 
@@ -91,7 +90,6 @@ export const useProjectForm = (initialProjectId?: string) => {
                     image_ref_url: char.image_ref_url,
                     video_ref_url: char.video_ref_url,
                     assigned_profile_id: char.assigned_profile_id,
-                    invitation_status: char.invitation_status,
                     actor_dessigned: char.profiles?.username || '',
                     actor_avatar_url: char.profiles?.avatar_url || ''
                 };
@@ -178,7 +176,7 @@ export const useProjectForm = (initialProjectId?: string) => {
             if (projectId) {
                 const { data: personajesExistentes } = await supabase
                     .from('project_characters')
-                    .select('id, assigned_profile_id, invitation_status')
+                    .select('id, assigned_profile_id')
                     .eq('project_id', projectId);
 
                 const mapaExistentes = new Map(personajesExistentes?.map(c => [c.id, c]) || []);
@@ -208,13 +206,7 @@ export const useProjectForm = (initialProjectId?: string) => {
 
                 if (formData.personajes.length > 0) {
                     const personajesParaInsertar = formData.personajes.map((p: any) => {
-                        const descripcionLimpia = typeof p.description === 'string' ? p.description.trim() : (p.description ?? '');
-                        const previo = p.id ? mapaExistentes.get(p.id) : null;
-                        
-                        let nuevoEstadoInvitacion = p.assigned_profile_id ? 'Pendiente' : null;
-                        if (previo && previo.assigned_profile_id === p.assigned_profile_id) {
-                            nuevoEstadoInvitacion = previo.invitation_status;
-                        }
+                        const descripcionLimpia = typeof p.description === 'string' ? p.description.trim() : (p.description ?? '');                        
 
                         const personajePayload: any = {
                             project_id: projectId,
@@ -223,7 +215,6 @@ export const useProjectForm = (initialProjectId?: string) => {
                             image_ref_url: p.image_ref_url || '',
                             video_ref_url: p.video_ref_url || '',
                             assigned_profile_id: p.assigned_profile_id || null,
-                            invitation_status: nuevoEstadoInvitacion
                         };
 
                         // CONTROL DE DUPLICADOS: Solo inyectar ID si es un UUID válido de la base de datos

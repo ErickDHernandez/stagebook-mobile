@@ -221,7 +221,7 @@ export default function ActiveSummaryScreen() {
     return { titulo, cuerpo };
   }
 
-  const fetchData = async () => {
+const fetchData = async () => {
     try {
       setLoading(true);
       const { data: { user }, error: authError } = await supabase.auth.getUser();
@@ -230,30 +230,64 @@ export default function ActiveSummaryScreen() {
 
       await supabase.rpc('desactivar_proyectos_vencidos');
 
-      const [invsResult, charsResult] = await Promise.all([
-        supabase.from('project_invitations').select('project_id, role').eq('receiver_id', user.id).eq('status', 'accepted'),
-        supabase.from('project_characters').select('project_id, character_name').eq('assigned_profile_id', user.id)
-      ]);
+      const hoy = new Date();
+      const hoyString = hoy.toISOString().split('T')[0];
 
-      const idsInvitaciones = invsResult.data?.map(i => i.project_id) || [];
-      const idsPersonajes = charsResult.data?.map(d => d.project_id) || [];
-      const todosMisIds = [...new Set([...idsInvitaciones, ...idsPersonajes])];
+      // 1. Traemos TODAS las invitaciones activas de este usuario (para saber su estado)
+      const { data: allInvitations, error: invError } = await supabase
+        .from('project_invitations')
+        .select('project_id, role, status')
+        .eq('receiver_id', user.id);
 
+      if (invError) throw invError;
+
+      // Separamos las aceptadas para la gestión de roles posterior
+      const acceptedInvitations = allInvitations?.filter(i => i.status === 'accepted') || [];
+      
+      // Creamos sets/arrays de proyectos bloqueados (en espera o rechazados)
+      const idsProyectosBloqueados = allInvitations
+        ?.filter(i => i.status === 'pending' || i.status === 'rejected')
+        .map(i => i.project_id) || [];
+
+      // 2. Traemos los personajes asignados al usuario
+      const { data: myCharacters, error: charError } = await supabase
+        .from('project_characters')
+        .select('project_id, character_name')
+        .eq('assigned_profile_id', user.id);
+
+      if (charError) throw charError;
+
+      // 🚀 FILTRO DE SEGURIDAD: Conservamos el personaje SI Y SOLO SI el proyecto no está bloqueado (pending/rejected)
+      const personajesValidos = myCharacters?.filter(char => 
+        !idsProyectosBloqueados.includes(char.project_id)
+      ) || [];
+
+      const idsPersonajesAsignados = personajesValidos.map(d => d.project_id);
+      const idsInvitacionesAceptadas = acceptedInvitations.map(i => i.project_id);
+
+      // 3. Combinamos los IDs válidos (Invitaciones aceptadas + Personajes que no estén pendientes/rechazados)
+      const todosMisIdsValidos = [...new Set([...idsInvitacionesAceptadas, ...idsPersonajesAsignados])];
+
+      // 4. Query principal de proyectos
       let query = supabase.from('projects').select('*, project_characters(id)');
 
-      if (todosMisIds.length > 0) {
-        query = query.or(`founder_id.eq.${user.id},id.in.(${todosMisIds.join(',')})`);
+      if (todosMisIdsValidos.length > 0) {
+        query = query.or(`founder_id.eq.${user.id},id.in.(${todosMisIdsValidos.join(',')})`);
       } else {
         query = query.eq('founder_id', user.id);
       }
+
+      query = query
+        .gte('end_date', hoyString)
+        .eq('status', 'Activo');
 
       const { data: projectsData, error } = await query.order('created_at', { ascending: false });
       if (error) throw error;
 
       if (projectsData) {
         const transformed = projectsData.map(p => {
-          const character = charsResult.data?.find(c => c.project_id === p.id);
-          const invitation = invsResult.data?.find(i => i.project_id === p.id);
+          const character = personajesValidos.find(c => c.project_id === p.id);
+          const invitation = acceptedInvitations.find(i => i.project_id === p.id);
           
           let userRole = 'Director / Fundador';
           let isOwner = p.founder_id === user.id;
@@ -271,15 +305,14 @@ export default function ActiveSummaryScreen() {
           };
         });
 
-        const proyectosActivos = transformed.filter(p => p.status === 'Activo');
-        setProjects(proyectosActivos);
-        setMyOwnedProjects(proyectosActivos.filter(p => p.isOwner === true));
+        setProjects(transformed);
+        setMyOwnedProjects(transformed.filter(p => p.isOwner === true));
 
         const { data: dbEvents } = await supabase.from('project_events').select('*');
-        calcularProximosEventos(proyectosActivos, dbEvents || []);
+        calcularProximosEventos(transformed, dbEvents || []);
       }
     } catch (e) {
-      console.error(e);
+      console.error("Error cargando datos: ", e);
     } finally {
       setLoading(false);
       setRefreshing(false);

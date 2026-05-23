@@ -46,6 +46,12 @@ export default function LibraryScreen() {
             const uid = user?.id || null;
             if (uid) setCurrentUserId(uid);
 
+            if (!uid) {
+                setScripts([]);
+                setFilteredScripts([]);
+                return;
+            }
+
             const { data, error } = await supabase
                 .from('projects')
                 .select(`
@@ -53,11 +59,10 @@ export default function LibraryScreen() {
                     title, 
                     script_url, 
                     theme_color, 
-                    project_characters (
+                    project_characters!inner (
                         id,
                         character_name, 
                         description,
-                        invitation_status,
                         assigned_profile_id,
                         image_ref_url,
                         video_ref_url,
@@ -68,7 +73,9 @@ export default function LibraryScreen() {
                     )
                 `)
                 .eq('status', 'Activo')
-                .not('script_url', 'is', null);
+                .not('script_url', 'is', null)
+                .eq('project_characters.assigned_profile_id', uid);
+                
 
             if (error) throw error;
 
@@ -78,7 +85,6 @@ export default function LibraryScreen() {
                     character_name: char.character_name,
                     description: char.description,
                     assigned_profile_id: char.assigned_profile_id,
-                    invitation_status: char.invitation_status,
                     image_ref_url: char.image_ref_url,
                     video_ref_url: char.video_ref_url,
                     username: char.profiles?.username || 'Sin asignar',

@@ -70,7 +70,7 @@ export const Header: React.FC<HeaderProps> = ({ avatarUrl: initialAvatarUrl }) =
                 .from('notifications')
                 .select('id')
                 .eq('user_id', user.id)
-                .eq('read', false)
+                .eq('id_read', false)
                 .limit(1);
               
               // ¡Corregido! Ahora usa freshData
