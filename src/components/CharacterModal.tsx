@@ -22,6 +22,9 @@ interface CharacterModalProps {
     };
 }
 
+// Imagen por defecto del sistema (Assets locales se importan con require)
+const LOGO_DEFECTO = require('@/assets/images/Logo-Adaptativo.jpg');
+
 export const CharacterModal = ({ 
     visible, onClose, onSave, nuevoChar, setNuevoChar, theme, 
     busquedaActores, buscando, onBuscarActor, setBusquedaActores 
@@ -32,7 +35,7 @@ export const CharacterModal = ({
                 behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
                 style={styles.modalOverlay}
             >
-                {/* 2. Cierra el teclado de forma segura si el usuario toca el fondo oscuro */}
+                {/* Cierra el teclado de forma segura si el usuario toca el fondo oscuro */}
                 <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
                     <View style={StyleSheet.absoluteFillObject} />
                 </TouchableWithoutFeedback>
@@ -44,39 +47,32 @@ export const CharacterModal = ({
                 >
                     <View style={[styles.modalContent, { backgroundColor: theme.cardBg }]}>
                         <Text style={[styles.modalTitle, { color: theme.dynamicText }]}>DETALLES DEL PERSONAJE</Text>
-                            {nuevoChar.assigned_profile_id && (
-                                <View style={styles.perfilAsignadoHeader}>
-                                    {(() => {
-                                        // Evaluamos cuál propiedad usar de forma inteligente
-                                        const urlFinal = nuevoChar.actor_avatar_url || nuevoChar.image_ref_url;
-                                        
-                                        const esImagenRemota = urlFinal && (
-                                            urlFinal.startsWith('http') || 
-                                            urlFinal.startsWith('file')
-                                        );
-                                        
-                                        const imageSource = esImagenRemota 
-                                            ? { uri: urlFinal }
-                                            : require('@/assets/images/Logo-Adaptativo.jpg');
+                        
+                        {nuevoChar.assigned_profile_id && (
+                            <View style={styles.perfilAsignadoHeader}>
+                                {(() => {
+                                    // Evaluamos si existe un string válido en el estado del personaje actual
+                                    const urlAvatar = nuevoChar.actor_avatar_url;
+                                    const tieneFoto = urlAvatar && typeof urlAvatar === 'string' && urlAvatar.trim() !== '';
 
-                                        return (
-                                            <Image 
-                                                source={imageSource} 
-                                                style={[styles.modalAvatarImage, { backgroundColor: theme.borderCol }]} 
-                                                resizeMode="cover"
-                                            />
-                                        );
-                                    })()}
-                                    <View style={{ flex: 1 }}>
-                                        <Text style={{ color: theme.dynamicText, fontWeight: 'bold', fontSize: 15 }}>
-                                            {nuevoChar.actor_dessigned || 'Yo'}
-                                        </Text>
-                                        <Text style={{ color: theme.secondaryText, fontSize: 12 }}>
-                                            Actor asignado al elenco
-                                        </Text>
-                                    </View>
+                                    return (
+                                        <Image 
+                                            source={tieneFoto ? { uri: urlAvatar } : require('@/assets/images/Logo-Adaptativo.jpg')} 
+                                            style={[styles.modalAvatarImage, { backgroundColor: theme.borderCol }]} 
+                                            resizeMode="cover"
+                                        />
+                                    );
+                                })()}
+                                <View style={{ flex: 1 }}>
+                                    <Text style={{ color: theme.dynamicText, fontWeight: 'bold', fontSize: 15 }}>
+                                        {nuevoChar.actor_dessigned || 'Yo'}
+                                    </Text>
+                                    <Text style={{ color: theme.secondaryText, fontSize: 12 }}>
+                                        Actor asignado al elenco
+                                    </Text>
                                 </View>
-                            )}
+                            </View>
+                        )}
 
                         <TextInput
                             style={[styles.modalInput, { color: theme.dynamicText, borderColor: theme.borderCol }]}
@@ -125,10 +121,18 @@ export const CharacterModal = ({
                                 onPress={async () => {
                                     const { data: { user } } = await supabase.auth.getUser();
                                     if (user) {
+                                        // Obtener también el avatar del director actual para mantener consistencia
+                                        const { data: perfil } = await supabase
+                                            .from('profiles')
+                                            .select('username, avatar_url')
+                                            .eq('id', user.id)
+                                            .single();
+
                                         setNuevoChar({
                                             ...nuevoChar,
-                                            actor_dessigned: "Yo (Director)",
-                                            assigned_profile_id: user.id
+                                            actor_dessigned: perfil?.username || "Yo (Director)",
+                                            assigned_profile_id: user.id,
+                                            actor_avatar_url: perfil?.avatar_url || '' // Mantiene tu foto al asignarte
                                         });
                                         setBusquedaActores([]); 
                                     }
@@ -154,35 +158,39 @@ export const CharacterModal = ({
 
                                 {busquedaActores.length > 0 && (
                                     <View style={[styles.resultadosBusqueda, { backgroundColor: theme.cardBg, borderColor: theme.borderCol }]}>
-                                        {busquedaActores.map((actor) => (
-                                            <TouchableOpacity
-                                                key={actor.id}
-                                                style={styles.actorItem}
-                                                onPress={() => {
-                                                    setNuevoChar({ 
-                                                        ...nuevoChar, 
-                                                        actor_dessigned: actor.username, 
-                                                        assigned_profile_id: actor.id,
-                                                        actor_avatar_url: actor.avatar_url || '',
-                                                        image_ref_url: nuevoChar.image_ref_url || ''
-                                                    });
-                                                    setBusquedaActores([]);
-                                                }}
-                                            >
-                                                <View style={styles.avatarContainer}>
-                                                    {actor.avatar_url ? (
-                                                        <Image source={{ uri: actor.avatar_url || '@/assets/image/Logo-Adaptativo.jpg'}} style={styles.avatarImage} />
-                                                    ) : (
-                                                        <View style={[styles.avatarPlaceholder, { backgroundColor: theme.borderCol }]}>
-                                                            <Ionicons name="person" size={14} color={theme.secondaryText} />
-                                                        </View>
-                                                    )}
-                                                </View>
-                                                <View style={{ flex: 1 }}>
-                                                    <Text style={{ color: theme.dynamicText, fontWeight: 'bold' }}>@{actor.username}</Text>
-                                                </View>
-                                            </TouchableOpacity>
-                                        ))}
+                                        {busquedaActores.map((actor) => {
+                                            const tieneAvatar = actor.avatar_url && typeof actor.avatar_url === 'string' && actor.avatar_url.startsWith('http://');
+                                            
+                                            return (
+                                                <TouchableOpacity
+                                                    key={actor.id}
+                                                    style={styles.actorItem}
+                                                    onPress={() => {
+                                                        setNuevoChar({ 
+                                                            ...nuevoChar, 
+                                                            actor_dessigned: actor.username, 
+                                                            assigned_profile_id: actor.id,
+                                                            actor_avatar_url: actor.avatar_url || '',
+                                                            image_ref_url: nuevoChar.image_ref_url || ''
+                                                        });
+                                                        setBusquedaActores([]);
+                                                    }}
+                                                >
+                                                    <View style={styles.avatarContainer}>
+                                                        {tieneAvatar ? (
+                                                            <Image source={{ uri: actor.avatar_url }} style={styles.avatarImage} />
+                                                        ) : (
+                                                            <View style={[styles.avatarPlaceholder, { backgroundColor: theme.borderCol }]}>
+                                                                <Ionicons name="person" size={14} color={theme.secondaryText} />
+                                                            </View>
+                                                        )}
+                                                    </View>
+                                                    <View style={{ flex: 1 }}>
+                                                        <Text style={{ color: theme.dynamicText, fontWeight: 'bold' }}>@{actor.username}</Text>
+                                                    </View>
+                                                </TouchableOpacity>
+                                            );
+                                        })}
                                     </View>
                                 )}
                             </View>
@@ -204,7 +212,6 @@ export const CharacterModal = ({
 };
 
 const styles = StyleSheet.create({
-    // El contenedor principal del modal centra todo de forma nativa
     modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', justifyContent: 'center', alignItems: 'center', padding: 20 },
     scrollContainer: { flexGrow: 1, justifyContent: 'center', width: '100%' },
     modalContent: { padding: 25, borderRadius: 20, gap: 15, width: '100%' },
@@ -229,9 +236,9 @@ const styles = StyleSheet.create({
     avatarPlaceholder: { width: 36, height: 36, borderRadius: 18, justifyContent: 'center', alignItems: 'center' },
     actorItem: { flexDirection: 'row', padding: 10, alignItems: 'center', borderBottomWidth: 0.5, borderBottomColor: '#ccc' },
     modalAvatarImage: {
-        width: 36,
-        height: 36,
-        borderRadius: 23
+        width: 44,
+        height: 44,
+        borderRadius: 22
     },
     perfilAsignadoHeader: {
         flexDirection: 'row',

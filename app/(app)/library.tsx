@@ -54,6 +54,7 @@ export default function LibraryScreen() {
                     script_url, 
                     theme_color, 
                     project_characters (
+                        id,
                         character_name, 
                         description,
                         invitation_status,
@@ -77,6 +78,7 @@ export default function LibraryScreen() {
                     character_name: char.character_name,
                     description: char.description,
                     assigned_profile_id: char.assigned_profile_id,
+                    invitation_status: char.invitation_status,
                     image_ref_url: char.image_ref_url,
                     video_ref_url: char.video_ref_url,
                     username: char.profiles?.username || 'Sin asignar',
@@ -86,8 +88,8 @@ export default function LibraryScreen() {
                 // Ordenar para que el personaje del usuario quede HASTA ARRIBA
                 if (uid) {
                     listaPersonajes.sort((a, b) => {
-                        if (a.assigned_profile_id === uid) return -1;
-                        if (b.assigned_profile_id === uid) return 1;
+                            if (String(a.assigned_profile_id) === String(uid)) return -1;
+                            if (String(b.assigned_profile_id) === String(uid)) return 1;
                         return 0;
                     });
                 }
@@ -311,27 +313,28 @@ if (Platform.OS === 'android') {
             />
 
             {/* MODAL DETALLES DEL PROYECTO Y PERSONAJES */}
-            <Modal visible={!!selectedProject} animationType="fade" transparent={true}>
-                <View style={styles.modalOverlay}>
-                    <View style={[styles.infoModalContainer, { backgroundColor: cardBg, borderColor: borderCol }]}>
-                        
-                        <View style={styles.infoModalHeader}>
-                            <Text style={[styles.infoModalTitle, { color: dynamicText }]}>
-                                {selectedProject?.title}
-                            </Text>
-                            <TouchableOpacity onPress={() => setSelectedProject(null)} style={styles.infoCloseBtn}>
-                                <Ionicons name="close-circle" size={26} color={secondaryText} />
-                            </TouchableOpacity>
-                        </View>
-
-                        {selectedProject?.personajes && !selectedProject.personajes.some((char: any) => char.assigned_profile_id === currentUserId) && (
-                            <View style={[styles.warningBanner, { backgroundColor: '#dc262620', borderColor: '#dc2626' }]}>
-                                <Ionicons name="alert-circle-outline" size={18} color="#dc2626" />
-                                <Text style={[styles.warningBannerText, { color: isDark ? '#ff6b6b' : '#9c0000' }]}>
-                                    No apareces en el elenco de esta producción.
+                <Modal visible={!!selectedProject} animationType="fade" transparent={true}>
+                    <View style={styles.modalOverlay}>
+                        <View style={[styles.infoModalContainer, { backgroundColor: cardBg, borderColor: borderCol }]}>
+                            
+                            <View style={styles.infoModalHeader}>
+                                <Text style={[styles.infoModalTitle, { color: dynamicText }]}>
+                                    {selectedProject?.title}
                                 </Text>
+                                <TouchableOpacity onPress={() => setSelectedProject(null)} style={styles.infoCloseBtn}>
+                                    <Ionicons name="close-circle" size={26} color={secondaryText} />
+                                </TouchableOpacity>
                             </View>
-                        )}
+
+                            {/* CAMBIO AQUÍ: Validación robusta para evitar falsos positivos mientras carga el UID */}
+                            {selectedProject?.personajes && currentUserId && !selectedProject.personajes.some((char: any) => String(char.assigned_profile_id) === String(currentUserId)) && (
+                                <View style={[styles.warningBanner, { backgroundColor: '#dc262620', borderColor: '#dc2626' }]}>
+                                    <Ionicons name="alert-circle-outline" size={18} color="#dc2626" />
+                                    <Text style={[styles.warningBannerText, { color: isDark ? '#ff6b6b' : '#9c0000' }]}>
+                                        No apareces en el elenco de esta producción o tu invitación está pendiente.
+                                    </Text>
+                                </View>
+                            )}
 
                         <Text style={[styles.infoSectionLabel, { color: selectedProject?.theme_color || '#dc2626', marginTop: 5 }]}>
                             ELENCO Y REPARTO
