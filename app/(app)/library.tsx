@@ -38,7 +38,7 @@ export default function LibraryScreen() {
     const [selectedProject, setSelectedProject] = useState<any | null>(null);
     const [currentUserId, setCurrentUserId] = useState<string | null>(null);
 
-    const fetchScripts = async () => {
+ const fetchScripts = async () => {
     setLoading(true);
     try {
         const { data: { user } } = await supabase.auth.getUser();
@@ -51,23 +51,35 @@ export default function LibraryScreen() {
             return;
         }
 
-        // 1. Buscamos primero los IDs de los proyectos donde participa el usuario
-        const { data: userProjects, error: projectError } = await supabase
-            .from('project_characters')
-            .select('project_id')
-            .eq('assigned_profile_id', uid);
+        // 1. Ejecutamos ambas búsquedas en paralelo para optimizar tiempo
+        const [charactersResponse, ownerResponse] = await Promise.all([
+            supabase
+                .from('project_characters')
+                .select('project_id')
+                .eq('assigned_profile_id', uid),
+            supabase
+                .from('projects')
+                .select('id')
+                .eq('founder_id', uid) // <--- Cambia 'owner_id' por tu columna de creador/fundador
+        ]);
 
-        if (projectError) throw projectError;
+        if (charactersResponse.error) throw charactersResponse.error;
+        if (ownerResponse.error) throw ownerResponse.error;
 
-        const projectIds = userProjects?.map(p => p.project_id) || [];
+        // 2. Extraemos los IDs de ambas consultas
+        const characterProjectIds = charactersResponse.data?.map(p => p.project_id) || [];
+        const ownerProjectIds = ownerResponse.data?.map(p => p.id) || [];
 
-        if (projectIds.length === 0) {
+        // 3. Unimos los arreglos y eliminamos duplicados usando un Set
+        const combinedIds = Array.from(new Set([...characterProjectIds, ...ownerProjectIds]));
+
+        if (combinedIds.length === 0) {
             setScripts([]);
             setFilteredScripts([]);
             return;
         }
 
-        // 2. Traemos esos proyectos con el ELENCO COMPLETO
+        // 4. Traemos esos proyectos con el ELENCO COMPLETO utilizando la lista combinada
         const { data, error } = await supabase
             .from('projects')
             .select(`
@@ -90,7 +102,7 @@ export default function LibraryScreen() {
             `)
             .eq('status', 'Activo')
             .not('script_url', 'is', null)
-            .in('id', projectIds); // Filtra para que solo sean tus proyectos activos
+            .in('id', combinedIds); // <--- Ahora filtra por ambos criterios
 
         if (error) throw error;
 
@@ -131,6 +143,7 @@ export default function LibraryScreen() {
         setLoading(false);
     }
 };
+
 
     useEffect(() => { fetchScripts(); }, []);
 
@@ -349,7 +362,6 @@ if (Platform.OS === 'android') {
                                 </TouchableOpacity>
                             </View>
 
-                            {/* CAMBIO AQUÍ: Validación robusta para evitar falsos positivos mientras carga el UID */}
                             {selectedProject?.personajes && currentUserId && !selectedProject.personajes.some((char: any) => String(char.assigned_profile_id) === String(currentUserId)) && (
                                 <View style={[styles.warningBanner, { backgroundColor: '#dc262620', borderColor: '#dc2626' }]}>
                                     <Ionicons name="alert-circle-outline" size={18} color="#dc2626" />
@@ -441,24 +453,38 @@ if (Platform.OS === 'android') {
                             )}
                         </ScrollView>
 
-                        <View style={styles.infoActionContainer}>
-                            {/* CAMBIO: Llama directamente a la nueva función compartida externa */}
-                            <TouchableOpacity 
-                                style={[styles.actionBtn, { backgroundColor: selectedProject?.theme_color || '#7C3AED' }]}
-                                onPress={() => abrirVisorExterno(selectedProject.script_url, selectedProject.title)}
-                            >
-                                <Ionicons name="book-outline" size={18} color="#fff" />
-                                <Text style={styles.actionBtnText}>VER TEXTO</Text>
-                            </TouchableOpacity>
+                        {/* MODAL ACCIONES / MENSAJE DE ESPERA */}
+                        {selectedProject?.script_url ? (
+                            <View style={styles.infoActionContainer}>
+                                <TouchableOpacity 
+                                    style={[styles.actionBtn, { backgroundColor: selectedProject?.theme_color || '#7C3AED' }]}
+                                    onPress={() => abrirVisorExterno(selectedProject.script_url, selectedProject.title)}
+                                >
+                                    <Ionicons name="book-outline" size={18} color="#fff" />
+                                    <Text style={styles.actionBtnText}>VER TEXTO</Text>
+                                </TouchableOpacity>
 
-                            <TouchableOpacity 
-                                style={[styles.actionBtn, styles.actionBtnOutline, { borderColor: borderCol }]}
-                                onPress={() => descargarLibreto(selectedProject.script_url)}
-                            >
-                                <Ionicons name="download-outline" size={18} color="#dc2626" />
-                                <Text style={[styles.actionBtnText, { color: '#dc2626' }]}>DESCARGAR</Text>
-                            </TouchableOpacity>
-                        </View>
+                                <TouchableOpacity 
+                                    style={[styles.actionBtn, styles.actionBtnOutline, { borderColor: borderCol }]}
+                                    onPress={() => descargarLibreto(selectedProject.script_url)}
+                                >
+                                    <Ionicons name="download-outline" size={18} color="#dc2626" />
+                                    <Text style={[styles.actionBtnText, { color: '#dc2626' }]}>DESCARGAR</Text>
+                                </TouchableOpacity>
+                            </View>
+                        ) : (
+                            <View style={[styles.noScriptBanner, { backgroundColor: isDark ? '#1e1e1e' : '#f4f4f5', borderColor: borderCol }]}>
+                                <Ionicons 
+                                    name="document-lock-outline" 
+                                    size={25} 
+                                    color="red" 
+                                    style={{ marginLeft: 25}} 
+                                />
+                                <Text style={[styles.noScriptText, { color: secondaryText }]}>
+                                    El director no ha subido un guion todavía.
+                                </Text>
+                            </View>
+                        )}
 
                     </View>
                 </View>
@@ -579,5 +605,21 @@ const styles = StyleSheet.create({
     refChipText: {
         fontSize: 11,
         fontWeight: '500'
-    }
+    },
+    noScriptBanner: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 10,
+        padding: 16,
+        borderRadius: 14,
+        borderWidth: 1,
+        marginTop: 20,
+    },
+    noScriptText: {
+        fontSize: 14,
+        fontWeight: '500',
+        justifyContent: 'flex-start'
+        
+    },
 });
