@@ -47,6 +47,10 @@ export default function ActiveSummaryScreen() {
   const [selectedProject, setSelectedProject] = useState<any>(null);
   const [isModalVisible, setIsModalVisible] = useState(false);
   const [proyectosPlegados, setProyectosPlegados] = useState(false);
+  
+  // 🚀 NUEVOS ESTADOS PARA PASAR LOS PERSONAJES MAS TICADOS AL MODAL
+  const [assignedCharacters, setAssignedCharacters] = useState<string[]>([]);
+  const [loadingModalData, setLoadingModalData] = useState(false);
 
   // Nuevos estados para el Modal de Creación (Ensayo / Evento)
   const [isCreateModalVisible, setIsCreateModalVisible] = useState(false);
@@ -72,9 +76,36 @@ export default function ActiveSummaryScreen() {
   const [showActions, setShowActions] = useState(false);
   const animation = useRef(new Animated.Value(0)).current; 
 
-  const handleProjectPress = (project: any) => {
+  // 🚀 LOGÍSTICA MEJORADA: Busca los personajes en Supabase antes de pintar el Modal
+  const handleProjectPress = async (project: any) => {
+    if (loadingModalData) return; // Evita doble tap accidentales
+    
     setSelectedProject(project);
-    setIsModalVisible(true);
+    setLoadingModalData(true);
+    
+    try {
+      // Consultamos directamente la tabla puente usando las credenciales listas del Home
+      const { data, error } = await supabase
+        .from('project_characters')
+        .select('character_name')
+        .eq('project_id', project.id)
+        .eq('assigned_profile_id', sessionUser); // Usamos sessionUser guardado en el estado
+
+      if (error) throw error;
+
+      if (data && data.length > 0) {
+        const names = data.map((char: any) => char.character_name);
+        setAssignedCharacters(names);
+      } else {
+        setAssignedCharacters([]);
+      }
+    } catch (err) {
+      console.error("Error al precargar personajes para el modal:", err);
+      setAssignedCharacters([]);
+    } finally {
+      setLoadingModalData(false);
+      setIsModalVisible(true); // Se abre el modal con los datos listos
+    }
   };
   
   const toggleProyectos = () => {
@@ -419,13 +450,11 @@ const fetchData = async () => {
   if (selectedDate) {
     if (Platform.OS === 'android') {
       if (tipoPicker === 'date') {
-        // 1. El usuario eligió el día. Lo guardamos inmediatamente en nuestra referencia mutable
         const nuevaFecha = formData.date ? new Date(formData.date) : new Date();
         nuevaFecha.setFullYear(selectedDate.getFullYear(), selectedDate.getMonth(), selectedDate.getDate());
         
         fechaTemporalRef.current = nuevaFecha;
 
-        // 2. Abrimos el picker de la hora pasándole exactamente la referencia que acabamos de crear
         setTimeout(() => {
           DateTimePickerAndroid.open({
             value: fechaTemporalRef.current || new Date(),
@@ -436,19 +465,14 @@ const fetchData = async () => {
         }, 100);
 
       } else if (tipoPicker === 'time') {
-        // 3. El usuario eligió la hora. Recuperamos la fecha guardada en el paso 1
-        // Si por alguna razón está vacía, usamos el estado base o el día de hoy
         const baseFecha = fechaTemporalRef.current || (formData.date ? new Date(formData.date) : new Date());
         
-        // Modificamos únicamente las horas y minutos sobre el día correcto
         baseFecha.setHours(selectedDate.getHours(), selectedDate.getMinutes(), 0, 0);
         
-        // Guardamos de forma definitiva en el formulario e invalidamos la referencia
         setFormData(prev => ({ ...prev, date: baseFecha.toISOString() }));
         fechaTemporalRef.current = null;
       }
     } else {
-      // iOS controla fecha y hora en simultáneo en un solo spinner modal
       setFormData(prev => ({ ...prev, date: selectedDate.toISOString() }));
     }
   }
@@ -456,7 +480,7 @@ const fetchData = async () => {
 
 const openDateTimePicker = () => {
   const fechaInicial = formData.date ? new Date(formData.date) : new Date();
-  fechaTemporalRef.current = null; // Limpieza preventiva
+  fechaTemporalRef.current = null;
 
   if (Platform.OS === 'android') {
     DateTimePickerAndroid.open({
@@ -542,7 +566,15 @@ const openDateTimePicker = () => {
           )}
         </View>
 
-<ProjectDetailModal visible={isModalVisible} project={selectedProject} onClose={() => setIsModalVisible(false)} isDark={isDark} currentUserId={sessionUser}/>
+        {/* 🚀 MODAL CON PROPS ACTUALIZADAS: Ahora pasamos assignedCharacters de forma estática */}
+        <ProjectDetailModal 
+          visible={isModalVisible} 
+          project={selectedProject} 
+          onClose={() => setIsModalVisible(false)} 
+          isDark={isDark} 
+          currentUserId={sessionUser}
+          assignedCharacters={assignedCharacters} 
+        />
 
         {/* SECCIÓN PRÓXIMOS EVENTOS */}
         <View style={styles.eventSection}>
@@ -571,9 +603,6 @@ const openDateTimePicker = () => {
                     {event.dateDisplay}
                   </Text>
 
-                  {/* ========================================== */}
-                  {/* NUEVA FILA DE LOGÍSTICA (HORA Y UBICACIÓN) */}
-                  {/* ========================================== */}
                   <View style={styles.metaRowLayout}>
                     <View style={styles.metaItem}>
                       <Ionicons name="time-outline" size={14} color={secondaryText} />
@@ -626,161 +655,151 @@ const openDateTimePicker = () => {
           </View>
         </TouchableWithoutFeedback>
       </Modal>
-{/* MODAL ADAPTATIVO PARA CREACIÓN DE ENSAYO / EVENTO (CORREGIDO Y OPTIMIZADO) */}
-<Modal 
-  visible={isCreateModalVisible} 
-  transparent 
-  animationType="slide" 
-  onRequestClose={() => setIsCreateModalVisible(false)}
->
-  {/* 1. EL KEYBOARD AVOIDING VIEW DEBE SER EL PADRE DIRECTO DENTRO DEL MODAL */}
-  <KeyboardAvoidingView
-    behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-    style={{ flex: 1 }} // Ocupa toda la pantalla para capturar el cambio de tamaño
-  >
-    {/* 2. El overlay centrado se mantiene dentro para el fondo oscuro/translúcido */}
-    <View style={styles.modalCenteredOverlay}>
-      
-      <View style={[styles.inlineModalContainer, { backgroundColor: isDark ? '#1e1e1e' : '#ffffff' }]}>
-        
-        {/* Header del Modal */}
-        <View style={styles.inlineModalHeader}>
-          <Text style={[styles.inlineModalTitle, { color: isDark ? '#fff' : '#18181b' }]}>
-            {createModalType === 'ensayo' ? '📝 Agendar Ensayo' : '🎉 Crear Nuevo Evento'}
-          </Text>
-          <TouchableOpacity onPress={() => setIsCreateModalVisible(false)}>
-            <Ionicons name="close" size={24} color={isDark ? '#a1a1aa' : '#71717a'} />
-          </TouchableOpacity>
-        </View>
 
-        {/* Formulario con scroll responsivo */}
-        <ScrollView 
-          style={{ maxHeight: 400 }} 
-          showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
-          // Se remueve automaticallyAdjustKeyboardInsets para evitar conflictos con KeyboardAvoidingView
+      {/* MODAL ADAPTATIVO PARA CREACIÓN DE ENSAYO / EVENTO */}
+      <Modal 
+        visible={isCreateModalVisible} 
+        transparent 
+        animationType="slide" 
+        onRequestClose={() => setIsCreateModalVisible(false)}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={{ flex: 1 }}
         >
-          
-          {/* SELECTOR DE PROYECTOS PROPIOS */}
-          <Text style={[styles.inputLabel, { color: isDark ? '#a1a1aa' : '#71717a' }]}>Asociar a Proyecto Activo</Text>
-          {myOwnedProjects.length === 0 ? (
-            <Text style={{ color: '#dc2626', fontSize: 13, fontWeight: 'bold', marginVertical: 4 }}>
-              ⚠️ No eres creador de ningún proyecto activo.
-            </Text>
-          ) : (
-            <View style={{ marginBottom: 4 }}>
-              <TouchableOpacity 
-                style={[styles.dropdownTrigger, { borderColor: isDark ? '#333' : '#e4e4e7', backgroundColor: isDark ? '#121212' : '#f4f4f5' }]}
-                onPress={() => setShowProjectDropdown(!showProjectDropdown)}
-              >
-                <Text style={{ color: formData.projectId ? (isDark ? '#fff' : '#000') : '#71717a' }}>
-                  {selectedProjectTitle}
+          <View style={styles.modalCenteredOverlay}>
+            <View style={[styles.inlineModalContainer, { backgroundColor: isDark ? '#1e1e1e' : '#ffffff' }]}>
+              
+              <View style={styles.inlineModalHeader}>
+                <Text style={[styles.inlineModalTitle, { color: isDark ? '#fff' : '#18181b' }]}>
+                  {createModalType === 'ensayo' ? '📝 Agendar Ensayo' : '🎉 Crear Nuevo Evento'}
                 </Text>
-                <Ionicons name={showProjectDropdown ? "chevron-up" : "chevron-down"} size={18} color="#71717a" />
-              </TouchableOpacity>
+                <TouchableOpacity onPress={() => setIsCreateModalVisible(false)}>
+                  <Ionicons name="close" size={24} color={isDark ? '#a1a1aa' : '#71717a'} />
+                </TouchableOpacity>
+              </View>
 
-              {showProjectDropdown && (
-                <View style={[styles.dropdownMenu, { backgroundColor: isDark ? '#262626' : '#fff', borderColor: isDark ? '#444' : '#e4e4e7' }]}>
-                  {myOwnedProjects.map((p) => (
-                    <TouchableOpacity 
-                      key={p.id}
-                      style={styles.dropdownItem}
-                      onPress={() => {
-                        setFormData({ ...formData, projectId: p.id });
-                        setShowProjectDropdown(false);
-                      }}
-                    >
-                      <Text style={{ color: isDark ? '#fff' : '#000' }}>{p.title}</Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
-              )}
-            </View>
-          )}
-
-          <Text style={[styles.inputLabel, { color: isDark ? '#a1a1aa' : '#71717a' }]}>Título / Nombre</Text>
-          <TextInput 
-            style={[styles.inputField, { color: isDark ? '#fff' : '#000', borderColor: isDark ? '#333' : '#e4e4e7', backgroundColor: isDark ? '#121212' : '#f4f4f5' }]}
-            placeholder="Ej. Ensayo General / Estreno"
-            placeholderTextColor="#71717a"
-            value={formData.title}
-            onChangeText={(text) => setFormData({ ...formData, title: text })}
-          />
-
-          {/* SELECTOR DE FECHA Y HORA */}
-          <Text style={[styles.inputLabel, { color: isDark ? '#a1a1aa' : '#71717a' }]}>Fecha y Hora</Text>
-          
-          <TouchableOpacity 
-            activeOpacity={0.7}
-            style={[styles.datePickerButton, { borderColor: isDark ? '#333' : '#e4e4e7', backgroundColor: isDark ? '#121212' : '#f4f4f5' }]}
-            onPress={openDateTimePicker}
-          >
-            <Ionicons name="calendar-outline" size={20} color="#dc2626" style={{ marginRight: 10 }} />
-            <Text style={{ color: formData.date ? (isDark ? '#fff' : '#000') : '#71717a', fontSize: 15, fontWeight: '500' }}>
-              {formatVisualDate(formData.date)}
-            </Text>
-          </TouchableOpacity>
-
-          {Platform.OS === 'ios' && showWheelPicker && (
-            <View>
-              <DateTimePicker
-                value={formData.date ? new Date(formData.date) : new Date()}
-                mode="datetime"
-                display="spinner"
-                is24Hour={true}
-                minimumDate={new Date()}
-                // Aseguramos que el segundo argumento (date) se mapee correctamente a 'selectedDate'
-                onChange={(event, date) => onDateChange(event, date)} 
-              />
-              <TouchableOpacity 
-                style={styles.iosConfirmButton}
-                onPress={() => setShowWheelPicker(false)}
+              <ScrollView 
+                style={{ maxHeight: 400 }} 
+                showsVerticalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
               >
-                <Text style={styles.iosConfirmButtonText}>Confirmar Fecha y Hora 📅</Text>
-              </TouchableOpacity>
+                <Text style={[styles.inputLabel, { color: isDark ? '#a1a1aa' : '#71717a' }]}>Asociar a Proyecto Activo</Text>
+                {myOwnedProjects.length === 0 ? (
+                  <Text style={{ color: '#dc2626', fontSize: 13, fontWeight: 'bold', marginVertical: 4 }}>
+                    ⚠️ No eres creador de ningún proyecto activo.
+                  </Text>
+                ) : (
+                  <View style={{ marginBottom: 4 }}>
+                    <TouchableOpacity 
+                      style={[styles.dropdownTrigger, { borderColor: isDark ? '#333' : '#e4e4e7', backgroundColor: isDark ? '#121212' : '#f4f4f5' }]}
+                      onPress={() => setShowProjectDropdown(!showProjectDropdown)}
+                    >
+                      <Text style={{ color: formData.projectId ? (isDark ? '#fff' : '#000') : '#71717a' }}>
+                        {selectedProjectTitle}
+                      </Text>
+                      <Ionicons name={showProjectDropdown ? "chevron-up" : "chevron-down"} size={18} color="#71717a" />
+                    </TouchableOpacity>
+
+                    {showProjectDropdown && (
+                      <View style={[styles.dropdownMenu, { backgroundColor: isDark ? '#262626' : '#fff', borderColor: isDark ? '#444' : '#e4e4e7' }]}>
+                        {myOwnedProjects.map((p) => (
+                          <TouchableOpacity 
+                            key={p.id}
+                            style={styles.dropdownItem}
+                            onPress={() => {
+                              setFormData({ ...formData, projectId: p.id });
+                              setShowProjectDropdown(false);
+                            }}
+                          >
+                            <Text style={{ color: isDark ? '#fff' : '#000' }}>{p.title}</Text>
+                          </TouchableOpacity>
+                        ))}
+                      </View>
+                    )}
+                  </View>
+                )}
+
+                <Text style={[styles.inputLabel, { color: isDark ? '#a1a1aa' : '#71717a' }]}>Título / Nombre</Text>
+                <TextInput 
+                  style={[styles.inputField, { color: isDark ? '#fff' : '#000', borderColor: isDark ? '#333' : '#e4e4e7', backgroundColor: isDark ? '#121212' : '#f4f4f5' }]}
+                  placeholder="Ej. Ensayo General / Estreno"
+                  placeholderTextColor="#71717a"
+                  value={formData.title}
+                  onChangeText={(text) => setFormData({ ...formData, title: text })}
+                />
+
+                <Text style={[styles.inputLabel, { color: isDark ? '#a1a1aa' : '#71717a' }]}>Fecha y Hora</Text>
+                
+                <TouchableOpacity 
+                  activeOpacity={0.7}
+                  style={[styles.datePickerButton, { borderColor: isDark ? '#333' : '#e4e4e7', backgroundColor: isDark ? '#121212' : '#f4f4f5' }]}
+                  onPress={openDateTimePicker}
+                >
+                  <Ionicons name="calendar-outline" size={20} color="#dc2626" style={{ marginRight: 10 }} />
+                  <Text style={{ color: formData.date ? (isDark ? '#fff' : '#000') : '#71717a', fontSize: 15, fontWeight: '500' }}>
+                    {formatVisualDate(formData.date)}
+                  </Text>
+                </TouchableOpacity>
+
+                {Platform.OS === 'ios' && showWheelPicker && (
+                  <View>
+                    <DateTimePicker
+                      value={formData.date ? new Date(formData.date) : new Date()}
+                      mode="datetime"
+                      display="spinner"
+                      is24Hour={true}
+                      minimumDate={new Date()}
+                      onChange={(event, date) => onDateChange(event, date)} 
+                    />
+                    <TouchableOpacity 
+                      style={styles.iosConfirmButton}
+                      onPress={() => setShowWheelPicker(false)}
+                    >
+                      <Text style={styles.iosConfirmButtonText}>Confirmar Fecha y Hora 📅</Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
+
+                <Text style={[styles.inputLabel, { color: isDark ? '#a1a1aa' : '#71717a' }]}>Ubicación / Lugar</Text>
+                <TextInput 
+                  style={[styles.inputField, { color: isDark ? '#fff' : '#000', borderColor: isDark ? '#333' : '#e4e4e7', backgroundColor: isDark ? '#121212' : '#f4f4f5' }]}
+                  placeholder="Ej. Teatro Principal / Sala B"
+                  placeholderTextColor="#71717a"
+                  value={formData.location}
+                  onChangeText={(text) => setFormData({ ...formData, location: text })}
+                />
+
+                <Text style={[styles.inputLabel, { color: isDark ? '#a1a1aa' : '#71717a' }]}>Notas / Descripción</Text>
+                <TextInput 
+                  style={[styles.inputField, { color: isDark ? '#fff' : '#000', borderColor: isDark ? '#333' : '#e4e4e7', backgroundColor: isDark ? '#121212' : '#f4f4f5', height: 60 }]}
+                  placeholder="Detalles adicionales..."
+                  placeholderTextColor="#71717a"
+                  multiline
+                  numberOfLines={2}
+                  value={formData.description}
+                  onChangeText={(text) => setFormData({ ...formData, description: text })}
+                />
+              </ScrollView>
+
+              <View style={styles.formActionsRow}>
+                <TouchableOpacity style={[styles.btnCancel, { borderColor: isDark ? '#333' : '#e4e4e7' }]} onPress={() => setIsCreateModalVisible(false)}>
+                  <Text style={[styles.btnCancelText, { color: isDark ? '#fff' : '#18181b' }]}>Cancelar</Text>
+                </TouchableOpacity>
+                
+                <TouchableOpacity 
+                  style={[styles.btnSave, { opacity: myOwnedProjects.length === 0 ? 0.5 : 1 }]} 
+                  onPress={handleSaveCreate}
+                  disabled={myOwnedProjects.length === 0}
+                >
+                  <Text style={styles.btnSaveText}>Guardar</Text>
+                </TouchableOpacity>
+              </View>
+
             </View>
-          )}
-
-          <Text style={[styles.inputLabel, { color: isDark ? '#a1a1aa' : '#71717a' }]}>Ubicación / Lugar</Text>
-          <TextInput 
-            style={[styles.inputField, { color: isDark ? '#fff' : '#000', borderColor: isDark ? '#333' : '#e4e4e7', backgroundColor: isDark ? '#121212' : '#f4f4f5' }]}
-            placeholder="Ej. Teatro Principal / Sala B"
-            placeholderTextColor="#71717a"
-            value={formData.location}
-            onChangeText={(text) => setFormData({ ...formData, location: text })}
-          />
-
-          <Text style={[styles.inputLabel, { color: isDark ? '#a1a1aa' : '#71717a' }]}>Notas / Descripción</Text>
-          <TextInput 
-            style={[styles.inputField, { color: isDark ? '#fff' : '#000', borderColor: isDark ? '#333' : '#e4e4e7', backgroundColor: isDark ? '#121212' : '#f4f4f5', height: 60 }]}
-            placeholder="Detalles adicionales..."
-            placeholderTextColor="#71717a"
-            multiline
-            numberOfLines={2}
-            value={formData.description}
-            onChangeText={(text) => setFormData({ ...formData, description: text })}
-          />
-        </ScrollView>
-
-        {/* Acciones del Formulario */}
-        <View style={styles.formActionsRow}>
-          <TouchableOpacity style={[styles.btnCancel, { borderColor: isDark ? '#333' : '#e4e4e7' }]} onPress={() => setIsCreateModalVisible(false)}>
-            <Text style={[styles.btnCancelText, { color: isDark ? '#fff' : '#18181b' }]}>Cancelar</Text>
-          </TouchableOpacity>
-          
-          <TouchableOpacity 
-            style={[styles.btnSave, { opacity: myOwnedProjects.length === 0 ? 0.5 : 1 }]} 
-            onPress={handleSaveCreate}
-            disabled={myOwnedProjects.length === 0}
-          >
-            <Text style={styles.btnSaveText}>Guardar</Text>
-          </TouchableOpacity>
-        </View>
-
-      </View>
-    </View>
-  </KeyboardAvoidingView>
-</Modal>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
 
       {/* FAB */}
       <TouchableOpacity style={[styles.fab, { bottom: insets.bottom + 16 }]} onPress={toggleMenu} activeOpacity={0.9}>

@@ -407,7 +407,7 @@ const handleDayPress = (day: any) => {
                     markedDates={markedDates}
                     onDayPress={handleDayPress}
                     style={[styles.calendar, { backgroundColor: calendarBg }]}
-                    enableSwipeMonths={true} 
+                    enableSwipeMonths={false} 
                 />
 
                 <View style={styles.detailsContainer}>
