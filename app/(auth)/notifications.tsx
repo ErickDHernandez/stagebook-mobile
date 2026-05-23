@@ -113,19 +113,67 @@ export default function NotificationsScreen() {
             const { data: { user } } = await supabase.auth.getUser();
             if (!user) return;
 
+            // --- 1. VALIDACIÓN PREVENTIVA CRUCIAL ---
+            // Hacemos una consulta rápida para comprobar si el proyecto realmente existe en la BD
+            const { data: projectCheck, error: projectError } = await supabase
+                .from('projects')
+                .select('id')
+                .eq('id', invitation.project_id)
+                .maybeSingle(); // Usamos maybeSingle para que devuelva null si no existe, en vez de un error 406
+
+            // Si la consulta falla o no encuentra el proyecto, asumimos que fue eliminado
+            if (projectError || !projectCheck) {
+                console.log("El proyecto ya no existe en la base de datos. Cancelando operaciones.");
+                
+                GlobalAlertRef.show({
+                    title: 'Proyecto eliminado',
+                    message: 'El creador ha eliminado este proyecto recientemente. La invitación ya no es válida.',
+                    type: 'error'
+                });
+
+                // Opcional: Si pusiste el ON DELETE CASCADE en la base de datos, la invitación se borrará sola.
+                // Si por alguna razón sigue ahí, puedes borrarla manualmente para limpiar la pantalla de StageBook:
+                await supabase.from('project_invitations').delete().eq('id', invitation.id);
+
+                fetchInvitations(); // Refrescar la pantalla para limpiar la tarjeta fantasma
+                return; // 🔥 AQUÍ CORTE DE RAÍZ. Ya no intenta insertar personajes ni actualizar nada.
+            }
+
+            // --- 2. LOGICA NORMAL (El proyecto SÍ existe) ---
+            
             // Si es actor aceptado, se asigna al personaje
             if (action === 'accepted' && invitation.role === 'Actor') {
-                await supabase.from('project_characters').insert([{
+                const { error: charError } = await supabase.from('project_characters').insert([{
                     project_id: invitation.project_id,
                     character_name: invitation.character_data?.character_name || 'Personaje',
                     assigned_profile_id: invitation.receiver_id
                 }]);
+
+                if (charError) {
+                    console.error("Error al asignar personaje:", charError);
+                    if (charError.code === '42501') {
+                        GlobalAlertRef.show({
+                            title: 'Error de permisos',
+                            message: 'No tienes autorización para unirte a este personaje.',
+                            type: 'error'
+                        });
+                    } else {
+                        GlobalAlertRef.show({
+                            title: 'Error',
+                            message: 'No se pudo procesar la solicitud.',
+                            type: 'error'
+                        });
+                    }
+                    return;
+                }
             }
             
             // Actualizar estado de la invitación
-            await supabase.from('project_invitations')
+            const { error: inviteError } = await supabase.from('project_invitations')
                 .update({ status: action })
                 .eq('id', invitation.id);
+
+            if (inviteError) throw inviteError;
 
             // Insertar notificación dirigida al creador (sender_id) avisando del resultado
             const { data: profile } = await supabase
@@ -145,13 +193,15 @@ export default function NotificationsScreen() {
             }]);
                 
             fetchInvitations();
+            
             GlobalAlertRef.show({
                 title: 'Éxito',
                 message: `Has ${action === 'accepted' ? 'aceptado' : 'rechazado'} la invitación.`,
                 type: 'success'
             });
+
         } catch (error) {
-            console.error(error);
+            console.error("Error crítico en handleAction:", error);
             GlobalAlertRef.show({
                 title: 'Error',
                 message: 'No se pudo procesar la solicitud',

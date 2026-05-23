@@ -3,6 +3,7 @@ import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
 import { Image, Keyboard, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, TouchableWithoutFeedback, View } from 'react-native';
 import { supabase } from '../lib/supabase';
+import { GlobalAlertRef } from './GlobalAlert';
 
 interface CharacterModalProps {
     visible: boolean;
@@ -132,7 +133,7 @@ export const CharacterModal = ({
                                             ...nuevoChar,
                                             actor_dessigned: perfil?.username || "Yo (Director)",
                                             assigned_profile_id: user.id,
-                                            actor_avatar_url: perfil?.avatar_url || '' // Mantiene tu foto al asignarte
+                                            actor_avatar_url: perfil?.avatar_url || '' 
                                         });
                                         setBusquedaActores([]); 
                                     }
@@ -159,7 +160,14 @@ export const CharacterModal = ({
                                 {busquedaActores.length > 0 && (
                                     <View style={[styles.resultadosBusqueda, { backgroundColor: theme.cardBg, borderColor: theme.borderCol }]}>
                                         {busquedaActores.map((actor) => {
-                                            const tieneAvatar = actor.avatar_url && typeof actor.avatar_url === 'string' && actor.avatar_url.startsWith('http://');
+                                            const tieneAvatar = actor.avatar_url && typeof actor.avatar_url === 'string' && actor.avatar_url.trim().length > 0;
+                                            
+                                            // 1. Resolvemos la URL correcta del CDN de tu Supabase Storage
+                                            let uriFinal = actor.avatar_url;
+                                            if (tieneAvatar && !actor.avatar_url.startsWith('http')) {
+                                                const { data } = supabase.storage.from('avatars').getPublicUrl(actor.avatar_url);
+                                                uriFinal = data.publicUrl;
+                                            }
                                             
                                             return (
                                                 <TouchableOpacity
@@ -170,7 +178,8 @@ export const CharacterModal = ({
                                                             ...nuevoChar, 
                                                             actor_dessigned: actor.username, 
                                                             assigned_profile_id: actor.id,
-                                                            actor_avatar_url: actor.avatar_url || '',
+                                                            // 2. ¡Arreglado! Pasamos la URL pública resuelta (uriFinal) para que el modal la dibuje arriba
+                                                            actor_avatar_url: uriFinal || '', 
                                                             image_ref_url: nuevoChar.image_ref_url || ''
                                                         });
                                                         setBusquedaActores([]);
@@ -178,7 +187,7 @@ export const CharacterModal = ({
                                                 >
                                                     <View style={styles.avatarContainer}>
                                                         {tieneAvatar ? (
-                                                            <Image source={{ uri: actor.avatar_url }} style={styles.avatarImage} />
+                                                            <Image source={{ uri: uriFinal }} style={styles.avatarImage} />
                                                         ) : (
                                                             <View style={[styles.avatarPlaceholder, { backgroundColor: theme.borderCol }]}>
                                                                 <Ionicons name="person" size={14} color={theme.secondaryText} />
@@ -200,9 +209,28 @@ export const CharacterModal = ({
                             <TouchableOpacity style={[styles.modalBtn, { backgroundColor: theme.borderCol }]} onPress={onClose}>
                                 <Text style={{ color: theme.dynamicText }}>Cerrar</Text>
                             </TouchableOpacity>
-                            <TouchableOpacity style={[styles.modalBtn, { backgroundColor: '#dc2626' }]} onPress={() => {onSave(nuevoChar); onClose()}}>
-                                <Text style={{ color: '#fff', fontWeight: 'bold' }}>Guardar</Text>
-                            </TouchableOpacity>
+                                <TouchableOpacity 
+                                    style={[styles.modalBtn, { backgroundColor: '#dc2626' }]} 
+                                    onPress={() => {
+                                        // Validamos que exista el nombre y que no sean solo espacios en blanco
+                                        if (!nuevoChar.character_name || nuevoChar.character_name.trim().length === 0) {
+                                            GlobalAlertRef.show({
+                                                title: "Campo requerido",
+                                                message: "El nombre del personaje no puede quedar vacío.",
+                                                buttons: [{ text: "Entendido" }]
+                                            }
+
+                                            );
+                                            return; // Detiene la función para que no guarde ni cierre el modal
+                                        }
+
+                                        // Si pasa la validación, guarda y cierra normalmente
+                                        onSave(nuevoChar); 
+                                        onClose();
+                                    }}
+                                >
+                                    <Text style={{ color: '#fff', fontWeight: 'bold' }}>Guardar</Text>
+                                </TouchableOpacity>
                         </View>
                     </View>
                 </ScrollView>
