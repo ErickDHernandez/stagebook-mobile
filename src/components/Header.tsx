@@ -32,74 +32,156 @@ export const Header: React.FC<HeaderProps> = ({ avatarUrl: initialAvatarUrl }) =
   const [currentAvatarUrl, setCurrentAvatarUrl] = useState<string | null>(initialAvatarUrl);
   const [sparks, setSparks] = useState<Spark[]>([]);
 
-  // --- LÓGICA DE NOTIFICACIONES Y AVATAR EN UN SOLO EFECTO EFICIENTE ---
-  useEffect(() => {
-    let subscription: any = null;
+  // ==========================================
+  // FUNCIÓN REUTILIZABLE DE CONTEO (Evita colisiones asíncronas)
+  // ==========================================
+  const verifyDatabaseBadgeStatus = async (userId: string) => {
+    try {
+      const [notificationRes, invitationRes] = await Promise.all([
+        supabase.from('notifications').select('id').eq('user_id', userId).eq('read', false).limit(1),
+        supabase.from('project_invitations').select('id').eq('receiver_id', userId).eq('status', 'pending').limit(1)
+      ]);
 
+      const hasUnreadAlerts = !!(notificationRes.data && notificationRes.data.length > 0);
+      const hasPendingInvites = !!(invitationRes.data && invitationRes.data.length > 0);
+
+      setHasNotifications(hasUnreadAlerts || hasPendingInvites);
+    } catch (err) {
+      console.log("Error verificando tablas:", err);
+    }
+  };
+
+  // ==========================================
+  // 1. CARGA INICIAL DE DATOS AL ENFOCAR PANTALLA
+  // ==========================================
+  useEffect(() => {
     async function loadHeaderData() {
       try {
         const { data: { user } } = await supabase.auth.getUser();
         if (!user) return;
 
-        // 1. Cargar Avatar y Notificaciones en paralelo (¡Mucho más rápido!)
-        const [avatarRes, promoRes] = await Promise.all([
-          supabase.from('profiles').select('avatar_url').eq('id', user.id).single(),
-          supabase.from('notifications').select('id').eq('user_id', user.id).eq('read', false).limit(1)
-        ]);
-
-        if (avatarRes.data?.avatar_url) {
-          setCurrentAvatarUrl(avatarRes.data.avatar_url);
+        // Cargar avatar de perfil
+        const { data: avatarRes } = await supabase.from('profiles').select('avatar_url').eq('id', user.id).single();
+        if (avatarRes?.avatar_url) {
+          setCurrentAvatarUrl(avatarRes.avatar_url);
         }
 
-        setHasNotifications(!!(promoRes.data && promoRes.data.length > 0));
-
-        // 2. Suscripción en tiempo real corregida
-        subscription = supabase
-          .channel(`user-notifications-${user.id}`)
-          .on(
-            'postgres_changes',
-            {
-              event: '*', 
-              schema: 'public',
-              table: 'notifications',
-              filter: `user_id=eq.${user.id}`,
-            },
-            async () => {
-              // Re-verificamos de manera limpia
-              const { data: freshData } = await supabase
-                .from('notifications')
-                .select('id')
-                .eq('user_id', user.id)
-                .eq('id_read', false)
-                .limit(1);
-              
-              // ¡Corregido! Ahora usa freshData
-              setHasNotifications(!!(freshData && freshData.length > 0));
-            }
-          )
-          .subscribe();
-
+        // Ejecutar conteo inicial
+        await verifyDatabaseBadgeStatus(user.id);
       } catch (err) {
-        console.log("Error en el Header:", err);
+        console.log("Error al cargar datos del Header:", err);
       }
     }
 
     if (isFocused) {
       loadHeaderData();
     }
-
-    return () => {
-      if (subscription) {
-        supabase.removeChannel(subscription);
-      }
-    };
   }, [isFocused]);
+
+  // ==========================================
+  // 2. SUSCRIPCIONES EN TIEMPO REAL (CORREGIDAS)
+  // ==========================================
+ useEffect(() => {
+  let alertsChannel: any = null;
+  let invitesChannel: any = null;
+  let mounted = true;
+
+  async function setupRealtime() {
+    try {
+      const { data: { user } } = await supabase.auth.getUser();
+
+      if (!user || !mounted) return;
+
+      // ==========================================
+      // ELIMINAR CANALES ANTERIORES
+      // ==========================================
+      await supabase.removeChannel(
+        supabase.channel(`user-alerts-${user.id}`)
+      );
+
+      await supabase.removeChannel(
+        supabase.channel(`user-invites-${user.id}`)
+      );
+
+      // ==========================================
+      // ALERTAS
+      // ==========================================
+      alertsChannel = supabase
+        .channel(`user-alerts-${user.id}`)
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'notifications',
+          },
+          async (payload) => {
+            if (
+              (payload.eventType === 'INSERT' ||
+                payload.eventType === 'UPDATE') &&
+              payload.new?.user_id === user.id &&
+              payload.new?.read === false
+            ) {
+              setHasNotifications(true);
+            } else {
+              await verifyDatabaseBadgeStatus(user.id);
+            }
+          }
+        )
+        .subscribe();
+
+      // ==========================================
+      // INVITACIONES
+      // ==========================================
+      invitesChannel = supabase
+        .channel(`user-invites-${user.id}`)
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'project_invitations',
+          },
+          async (payload) => {
+            if (
+              payload.eventType === 'INSERT' &&
+              payload.new?.receiver_id === user.id &&
+              payload.new?.status === 'pending'
+            ) {
+              setHasNotifications(true);
+            } else {
+              await verifyDatabaseBadgeStatus(user.id);
+            }
+          }
+        )
+        .subscribe();
+
+    } catch (err) {
+      console.log('Error inicializando realtime:', err);
+    }
+  }
+
+  setupRealtime();
+
+  return () => {
+    mounted = false;
+
+    if (alertsChannel) {
+      supabase.removeChannel(alertsChannel);
+    }
+
+    if (invitesChannel) {
+      supabase.removeChannel(invitesChannel);
+    }
+  };
+}, []);
 
   // Sincronizar si el padre cambia la prop
   useEffect(() => {
     setCurrentAvatarUrl(initialAvatarUrl);
   }, [initialAvatarUrl]);
 
+  // Efecto del renderizado de chispas
   useEffect(() => {
     if (sparks.length === 0) return;
 
@@ -108,34 +190,31 @@ export const Header: React.FC<HeaderProps> = ({ avatarUrl: initialAvatarUrl }) =
         prevSparks
           .map((spark) => ({
             ...spark,
-            // Las chispas se dispersan radialmente reduciendo ligeramente su tamaño
             x: spark.x * 1.15,
-            y: spark.y * 1.15 + 0.5, // Añade un toque leve de gravedad hacia abajo
+            y: spark.y * 1.15 + 0.5, 
             size: Math.max(0, spark.size - 0.2),
           }))
-          .filter((spark) => spark.size > 0.5) // Eliminamos las que desaparecen
+          .filter((spark) => spark.size > 0.5) 
       );
-    }, 16); // ~60 FPS aproximados
+    }, 16); 
 
     return () => clearInterval(frameId);
   }, [sparks]);
 
-  // Función detonadora del efecto al presionar la foto
   const triggerSparksEffect = () => {
     const colors = isDark 
-      ? ['#D4AF37', '#FFD700', '#FF4500', '#FFFFFF'] // Chispas doradas/fuego para modo oscuro
-      : ['#dc2626', '#FF6B6B', '#FFD93D', '#4D96FF']; // Confeti colorido para modo claro
+      ? ['#D4AF37', '#FFD700', '#FF4500', '#FFFFFF'] 
+      : ['#dc2626', '#FF6B6B', '#FFD93D', '#4D96FF']; 
 
     const newSparks: Spark[] = Array.from({ length: 12 }).map((_, index) => {
-      // Ángulo aleatorio en radianes para una dispersión completa de 360 grados
       const angle = Math.random() * Math.PI * 2;
-      const speed = Math.random() * 4 + 2; // Velocidad de explosión inicial
+      const speed = Math.random() * 4 + 2; 
 
       return {
         id: Date.now() + index,
         x: Math.cos(angle) * speed,
         y: Math.sin(angle) * speed,
-        size: Math.random() * 5 + 4, // Tamaños variados entre 4px y 9px
+        size: Math.random() * 5 + 4, 
         color: colors[Math.floor(Math.random() * colors.length)],
       };
     });
@@ -180,7 +259,7 @@ export const Header: React.FC<HeaderProps> = ({ avatarUrl: initialAvatarUrl }) =
           {hasNotifications && <View style={styles.badge} />}
         </TouchableOpacity>
         
-       <TouchableOpacity 
+        <TouchableOpacity 
           onPress={triggerSparksEffect} 
           activeOpacity={0.8}
           style={styles.avatarTouchContainer}
@@ -194,7 +273,6 @@ export const Header: React.FC<HeaderProps> = ({ avatarUrl: initialAvatarUrl }) =
             <BlockedProfileIndicator />
           )}
 
-          {/* Renderizado en tiempo real de las chispas */}
           {sparks.map((spark) => (
             <View
               key={spark.id}
@@ -240,18 +318,8 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     borderColor: '#9d0000',
   },
-  miniAvatarLogo: {
-    width: 36,
-    height: 36, 
-    borderRadius: 18, 
-    borderWidth: 1,
-    overflow: 'hidden', 
-  },
   avatarTouchContainer: { position: 'relative', justifyContent: 'center', alignItems: 'center' },
-  spark: {
-    position: 'absolute',
-    pointerEvents: 'none', 
-  },
+  spark: { position: 'absolute', pointerEvents: 'none' },
   blockedProfileContainer: {
     width: 36,
     height: 36,

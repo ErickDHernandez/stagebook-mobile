@@ -111,37 +111,37 @@ export const ProjectDetailModal = ({ visible, onClose, project, isDark, currentU
           <ScrollView contentContainerStyle={styles.detailScroll} showsVerticalScrollIndicator={false}>
             
           {/* ÉNFASIS EN EL PERSONAJE / ROL */}
-<View style={[styles.highlightSection, { backgroundColor: themeColor + '15' }]}>
-  <Text style={[styles.label, { color: themeColor }]}>
-    {assignedCharacters && assignedCharacters.length > 0 
-      ? "MIS ROLES / PERSONAJES" 
-      : "MI ROL EN LA PRODUCCIÓN"}
-  </Text>
-  <View style={styles.roleMainRow}>
-    <View style={[styles.iconBox, { backgroundColor: themeColor }]}>
-      <MaterialCommunityIcons 
-        name={assignedCharacters && assignedCharacters.length > 0 ? "theater" : "account-settings"} 
-        size={28} 
-        color="white" 
-      />
-    </View>
-    <View style={{ flex: 1 }}>
-      {/* NOMBRE DEL ROL / PERSONAJE */}
-      <Text style={[styles.roleName, { color: textColor }]}>
-        {assignedCharacters && assignedCharacters.length > 0 
-          ? assignedCharacters.join(' / ') 
-          : (project.isOwner ? "Director / Fundador" : (project.myRole || 'Colaborador'))}
-      </Text>
+            <View style={[styles.highlightSection, { backgroundColor: themeColor + '15' }]}>
+              <Text style={[styles.label, { color: themeColor }]}>
+                {assignedCharacters && assignedCharacters.length > 0 
+                  ? "MIS ROLES / PERSONAJES" 
+                  : "MI ROL EN LA PRODUCCIÓN"}
+              </Text>
+              <View style={styles.roleMainRow}>
+                <View style={[styles.iconBox, { backgroundColor: themeColor }]}>
+                  <MaterialCommunityIcons 
+                    name={assignedCharacters && assignedCharacters.length > 0 ? "theater" : "account-settings"} 
+                    size={28} 
+                    color="white" 
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  {/* NOMBRE DEL ROL / PERSONAJE */}
+                  <Text style={[styles.roleName, { color: textColor }]}>
+                    {assignedCharacters && assignedCharacters.length > 0 
+                      ? assignedCharacters.join(' / ') 
+                      : (project.isOwner ? "Director / Fundador" : (project.myRole || 'Colaborador'))}
+                  </Text>
 
-      {/* SUBTÍTULO O TIPO DE ROL CON DETALLE DE FUNDADOR */}
-      <Text style={styles.roleType}>
-        {assignedCharacters && assignedCharacters.length > 0 
-          ? (project.isOwner ? "Elenco / Actor (Fundador del Proyecto)" : "Elenco / Actor") 
-          : (project.isOwner ? "Creador del Proyecto" : "Staff de Producción")}
-      </Text>
-    </View>
-  </View>
-</View>
+                  {/* SUBTÍTULO O TIPO DE ROL CON DETALLE DE FUNDADOR */}
+                  <Text style={styles.roleType}>
+                    {assignedCharacters && assignedCharacters.length > 0 
+                      ? (project.isOwner ? "Elenco / Actor (Fundador del Proyecto)" : "Elenco / Actor") 
+                      : (project.isOwner ? "Creador del Proyecto" : "Staff de Producción")}
+                  </Text>
+                </View>
+              </View>
+            </View>
 
             {/* GRID DE INFORMACIÓN */}
             <View style={styles.infoGrid}>

@@ -185,9 +185,9 @@ export default function NotificationsScreen() {
     // Marcar una notificación del historial como leída
     const markAsRead = async (id: string) => {
         try {
-            await supabase.from('notifications').update({ is_read: true }).eq('id', id);
+            await supabase.from('notifications').update({ read: true }).eq('id', id);
             setHistoryNotifications((prev) =>
-                prev.map((n) => (n.id === id ? { ...n, is_read: true } : n))
+                prev.map((n) => (n.id === id ? { ...n, read: true } : n))
             );
         } catch (err) {
             console.log(err);
@@ -235,7 +235,7 @@ export default function NotificationsScreen() {
                     onPress={() => setActiveTab('history')}
                 >
                     <Text style={[styles.tabText, { color: textColor }, activeTab === 'history' && styles.activeTabText]}>
-                        Historial ({historyNotifications.filter(n => !n.is_read).length} nuevas)
+                        Historial ({historyNotifications.filter(n => !n.read).length} nuevas)
                     </Text>
                 </TouchableOpacity>
             </View>
@@ -301,17 +301,17 @@ export default function NotificationsScreen() {
                                     style={[
                                         styles.card, 
                                         { backgroundColor: cardBg },
-                                        !item.is_read && { borderLeftWidth: 4, borderLeftColor: mainRed }
+                                        !item.read && { borderLeftWidth: 4, borderLeftColor: mainRed }
                                     ]}
                                 >
                                     <View style={styles.historyHeader}>
                                         <View style={styles.iconTitleRow}>
                                             <Ionicons name={icon.name as any} size={20} color={icon.color} />
-                                            <Text style={[styles.cardTitle, { color: textColor }, !item.is_read && { fontWeight: 'bold' }]}>
+                                            <Text style={[styles.cardTitle, { color: textColor }, !item.read && { fontWeight: 'bold' }]}>
                                                 {item.title}
                                             </Text>
                                         </View>
-                                        {!item.is_read && <View style={styles.unreadDot} />}
+                                        {!item.read && <View style={styles.unreadDot} />}
                                     </View>
                                     <Text style={[styles.cardDescription, { color: subTextColor, marginTop: 6 }]}>
                                         {item.message}
