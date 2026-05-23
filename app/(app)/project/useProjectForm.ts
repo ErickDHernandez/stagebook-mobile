@@ -331,6 +331,54 @@ export const useProjectForm = (initialProjectId?: string) => {
                 }
             }
 
+            // ==========================================
+            // 4.7 Sincronizar Equipo de Producción (production_team)
+            // ==========================================
+            if (projectId && formData.equipo_produccion.length > 0) {
+                // 1. Obtener los miembros que ya están en la base de datos para este proyecto
+                const { data: miembrosExistentes } = await supabase
+                    .from('production_team')
+                    .select('id, user_id, username')
+                    .eq('project_id', projectId);
+
+                const mapaMiembrosExistentes = new Map(miembrosExistentes?.map(m => [m.user_id, m.id]) || []);
+
+                // 2. Filtrar los del formulario que sí tienen un perfil de usuario asignado (UUID válido)
+                const miembrosConPerfil = formData.equipo_produccion.filter(
+                    (m: any) => m.assigned_profile_id
+                );
+
+                if (miembrosConPerfil.length > 0) {
+                    const equipoParaUpsert = miembrosConPerfil.map((m: any) => {
+                        const payloadMiembro: any = {
+                            project_id: projectId,
+                            user_id: m.assigned_profile_id,
+                            username: m.username,
+                            role: m.role || 'Staff'
+                        };
+
+                        // Si ya existía este usuario en el equipo, le asignamos su ID para que haga un UPDATE en vez de duplicar
+                        const idExistente = mapaMiembrosExistentes.get(m.assigned_profile_id);
+                        if (idExistente) {
+                            payloadMiembro.id = idExistente;
+                        }
+
+                        return payloadMiembro;
+                    });
+
+                    // Insertamos o actualizamos en bloque
+                    const { error: teamSyncError } = await supabase
+                        .from('production_team')
+                        .upsert(equipoParaUpsert, { onConflict: 'id' });
+
+                    if (teamSyncError) {
+                        console.error("❌ Error al sincronizar production_team:", teamSyncError);
+                    } else {
+                        console.log(`🚀 Sincronizados ${equipoParaUpsert.length} miembros en production_team.`);
+                    }
+                }
+            }
+
             // Sincronizar el estado del componente para reflejar los IDs nuevos creados
             setFormData(prev => ({ ...prev, id: projectId, personajes: formData.personajes }));
             return { success: true, projectId, estadoReal };

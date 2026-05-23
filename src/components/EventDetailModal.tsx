@@ -71,6 +71,9 @@ export default function EventDetailModal({
 
     if (!event) return null;
 
+    // Forzamos a que si no es editable, no muestre el formulario de edición bajo ninguna circunstancia
+    const showEditingForm = isEditing && event.isEditable;
+
     return (
         <Modal
             visible={isVisible}
@@ -79,7 +82,6 @@ export default function EventDetailModal({
             onRequestClose={onClose}
             statusBarTranslucent={true}
         >
-
             <KeyboardAvoidingView
                 behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
                 style={styles.modalOverlay}
@@ -97,7 +99,6 @@ export default function EventDetailModal({
                         </TouchableOpacity>
                     </View>
 
-
                     <ScrollView 
                         showsVerticalScrollIndicator={false} 
                         contentContainerStyle={{ paddingBottom: 20 }}
@@ -105,7 +106,7 @@ export default function EventDetailModal({
                     >
                         {loading ? (
                             <ActivityIndicator color="#dc2626" size="large" style={{ marginVertical: 30 }} />
-                        ) : isEditing ? (
+                        ) : showEditingForm ? (
                             <View style={styles.editForm}>
                                 <Text style={[styles.inputLabel, { color: modalColors.subText }]}>Título o Nombre</Text>
                                 <TextInput 
@@ -159,9 +160,10 @@ export default function EventDetailModal({
                         )}
                     </ScrollView>
 
-                    {event.isEditable && (
+                    {/* Si event.isEditable es falso (no es el dueño), el footer entero desaparece de forma estricta */}
+                    {!!event.isEditable && (
                         <View style={[styles.modalFooter, { borderTopColor: modalColors.border }]}>
-                            {isEditing ? (
+                            {showEditingForm ? (
                                 <View style={styles.actionButtonsRow}>
                                     <TouchableOpacity style={styles.cancelBtn} onPress={() => setIsEditing(false)}>
                                         <Text style={[styles.cancelBtnText, { color: modalColors.text }]}>Cancelar</Text>

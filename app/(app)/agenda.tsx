@@ -16,7 +16,7 @@ import {
 import { Calendar, LocaleConfig } from 'react-native-calendars';
 
 LocaleConfig.locales['es'] = {
-  monthNames: ['Enero','Febrero','Marzo','Abril','Mayo los','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'],
+  monthNames: ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'],
   monthNamesShort: ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'],
   dayNames: ['Domingo','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado'],
   dayNamesShort: ['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'],
@@ -32,6 +32,7 @@ export default function AgendaCalendarScreen() {
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false); 
     const isDark = useColorScheme() === 'dark';
+    const [currentUserId, setCurrentUserId] = useState<string | null>(null);
     
     const [selectedDetailEvent, setSelectedDetailEvent] = useState<any>(null);
     const [isDetailModalVisible, setIsDetailModalVisible] = useState(false);
@@ -45,59 +46,69 @@ export default function AgendaCalendarScreen() {
         await fetchDataAndMarkCalendar();
         setRefreshing(false);
     };
-const fetchDataAndMarkCalendar = async () => {
+
+    const fetchDataAndMarkCalendar = async () => {
         if (!refreshing) setLoading(true);
         try {
-            // 1. Obtener el usuario actual autenticado
+            // 1. Obtener el usuario actual
             const { data: { user }, error: userError } = await supabase.auth.getUser();
             if (userError || !user) {
-                console.error("Usuario no autenticado", userError);
+                console.error("❌ [Agenda] Usuario no autenticado", userError);
                 setLoading(false);
                 return;
             }
 
-            // 2. Paso A: Consultar en 'production_team' los IDs de proyectos donde participa
-            const { data: teamData, error: teamError } = await supabase
-                .from('production_team')
-                .select('project_id')
-                .eq('user_id', user.id);
-
-            if (teamError) throw teamError;
-
-            // Extraemos los IDs obtenidos del equipo de producción
-            const idsDesdeTeam = teamData?.map(t => t.project_id) || [];
-
-            // 3. Paso B: Consultar los proyectos Activos donde el usuario sea el dueño directo OR esté en el team
-            // Buscamos primero los proyectos donde es dueño (user_id de la tabla projects)
-            const { data: proyectosPropios, error: propiosError } = await supabase
-                .from('projects')
-                .select('*')
-                .eq('status', 'Activo')
-                .eq('user_id', user.id);
-
-            if (propiosError) throw propiosError;
-
-            // Buscamos los proyectos donde es miembro del equipo (si es que hay IDs)
-            let proyectosComoMiembro: any[] = [];
-            if (idsDesdeTeam.length > 0) {
-                const { data: miembrosData, error: miembrosError } = await supabase
+            setCurrentUserId(user.id);
+            // 2. Traer en paralelo: proyectos propios y los personajes asignados en project_characters
+            const [propiosResponse, personajesResponse] = await Promise.all([
+                supabase
                     .from('projects')
                     .select('*')
                     .eq('status', 'Activo')
-                    .in('id', idsDesdeTeam);
-                
-                if (miembrosError) throw miembrosError;
-                proyectosComoMiembro = miembrosData || [];
+                    .eq('user_id', user.id),
+                supabase
+                    .from('project_characters')
+                    .select('project_id')
+                    .eq('assigned_profile_id', user.id) 
+            ]);
+
+            if (propiosResponse.error) throw propiosResponse.error;
+            if (personajesResponse.error) throw personajesResponse.error;
+
+            const misProyectosPropios = propiosResponse.data || [];
+            const registrosPersonajes = personajesResponse.data || [];
+
+            // Extraemos los IDs únicos de los proyectos donde actúa
+            const idsProyectosDondeActua = registrosPersonajes
+                .map(r => r.project_id)
+                .filter(Boolean);
+
+            let misProyectosComoElenco: any[] = [];
+
+            // 3. Si tiene personajes asignados, consultamos esos proyectos de forma directa
+            if (idsProyectosDondeActua.length > 0) {
+                const { data: elencoData, error: elencoError } = await supabase
+                    .from('projects')
+                    .select('*')
+                    .eq('status', 'Activo')
+                    .in('id', idsProyectosDondeActua);
+
+                if (elencoError) {
+                    console.error("❌ Error consultando proyectos como elenco:", elencoError);
+                } else {
+                    misProyectosComoElenco = elencoData || [];
+                }
             }
 
-            // Unificamos ambas listas eliminando duplicados por si las dudas
+            // 4. Unificar proyectos propios y proyectos donde actúa (eliminando duplicados)
             const mapaProyectos = new Map();
-            [...proyectosPropios, ...proyectosComoMiembro].forEach(p => mapaProyectos.set(p.id, p));
+            misProyectosPropios.forEach(p => mapaProyectos.set(String(p.id), p));
+            misProyectosComoElenco.forEach(p => mapaProyectos.set(String(p.id), p));
+            
             const todosMisProyectos = Array.from(mapaProyectos.values());
-
             const idsTodosMisProyectos = todosMisProyectos.map(p => p.id);
 
-            // 4. Si el usuario no tiene ningún proyecto activo asignado, limpiamos y salimos
+            // 5. Si el actor no tiene obras ni personajes, limpiamos el calendario y salimos
             if (idsTodosMisProyectos.length === 0) {
                 setProjects([]);
                 setDbEvents([]);
@@ -106,7 +117,7 @@ const fetchDataAndMarkCalendar = async () => {
                 return;
             }
 
-            // 5. Paso C: Traer los eventos ('project_events') que corresponden a su lista de proyectos
+            // 6. Consultar los ensayos y eventos de todos los proyectos consolidados
             const { data: eventosData, error: eventsError } = await supabase
                 .from('project_events')
                 .select('*')
@@ -116,23 +127,25 @@ const fetchDataAndMarkCalendar = async () => {
 
             const limpiaEventos = eventosData || [];
 
-            // Actualizamos los estados globales de la pantalla
+            // Guardamos en el estado de React Native
             setProjects(todosMisProyectos);
             setDbEvents(limpiaEventos);
 
-            // Pintamos las marcas en el calendario de forma segura
+            // Pintar los puntitos en el calendario
             generarMarcasCalendario(todosMisProyectos, limpiaEventos);
+
         } catch (error) {
-            console.error("Error cargando agenda filtrada por production_team:", error);
+            console.error("❌ Error crítico en la carga de la agenda:", error);
             GlobalAlertRef.show({
                 title: 'Error de carga',
-                message: 'No se pudieron sincronizar tus proyectos o funciones del equipo.',
+                message: 'No se pudieron sincronizar los proyectos o ensayos del elenco.',
                 type: 'error'
             });
         } finally {
             setLoading(false);
         }
     };
+
     const generarMarcasCalendario = (proyectos: any[], eventos: any[]) => {
         let marks: any = {};
         const dicDias: { [key: string]: number } = { 'Dom': 0, 'Lun': 1, 'Mar': 2, 'Mié': 3, 'Jue': 4, 'Vie': 5, 'Sáb': 6 };
@@ -189,7 +202,7 @@ const fetchDataAndMarkCalendar = async () => {
         setMarkedDates(marks);
     };
 
-    const handleDayPress = (day: any) => {
+const handleDayPress = (day: any) => {
         const targetDateStr = day.dateString; 
         let listaDelDia: any[] = [];
 
@@ -197,7 +210,10 @@ const fetchDataAndMarkCalendar = async () => {
         const fechaSeleccionada = new Date(targetDateStr + 'T00:00:00');
         const fechaVisualModal = fechaSeleccionada.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' });
 
+        // 1. Renderizar Funciones Automatizadas de los Proyectos
         projects.forEach(p => {
+            if (!p.start_date || !p.end_date) return;
+
             const inicio = new Date(p.start_date + 'T00:00:00');
             const fin = new Date(p.end_date + 'T00:00:00');
             const diasPermitidos = p.dias_funcion?.map((d: string) => dicDias[d]) || [];
@@ -216,11 +232,12 @@ const fetchDataAndMarkCalendar = async () => {
                     dateDisplay: fechaVisualModal,
                     color: p.theme_color || '#7C3AED', 
                     badgeColor: '#3b82f6',
-                    isEditable: false 
+                    isEditable: false // Las funciones automatizadas no se editan directamente
                 });
             }
         });
 
+        // 2. Renderizar Eventos específicos de la Base de Datos (Ensayos, juntas, etc.)
         dbEvents.forEach(evt => {
             if (!evt.date_time) return;
 
@@ -231,9 +248,14 @@ const fetchDataAndMarkCalendar = async () => {
             const evtDateStr = `${año}-${mes}-${dia}`;
 
             if (evtDateStr === targetDateStr) {
-                const proj = projects.find(p => p.id === evt.project_id);
+                // Aseguramos la comparación buscando el proyecto relacionado
+                const proj = projects.find(p => String(p.id) === String(evt.project_id));
+                
                 const horaCompleta = fechaEvt.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
                 const colorBadgePorTipo = evt.type === 'ensayo' ? '#f97316' : '#22c55e'; 
+
+                // Si participa en el proyecto pero no es dueño, esEditable será false, ¡pero el evento SÍ se mostrará!
+                const esDuenoDelProyecto = proj ? String(proj.user_id) === String(currentUserId) : false;
 
                 listaDelDia.push({
                     id: evt.id,
@@ -245,7 +267,7 @@ const fetchDataAndMarkCalendar = async () => {
                     dateDisplay: fechaVisualModal,
                     color: proj ? proj.theme_color : '#7C3AED', 
                     badgeColor: colorBadgePorTipo,
-                    isEditable: true 
+                    isEditable: esDuenoDelProyecto 
                 });
             }
         });
@@ -367,8 +389,9 @@ const fetchDataAndMarkCalendar = async () => {
                 <View style={styles.headerWrapper}>
                     <Typewriter text="AGENDA" speed={80} style={[styles.headerTitle, { color: typewriter }]} />
                 </View>
-                                    
+                                            
                 <Calendar
+                    key={isDark ? 'calendar-dark' : 'calendar-light'} 
                     theme={{
                         calendarBackground: calendarBg,
                         textSectionTitleColor: isDark ? '#a1a1aa' : '#71717a',
