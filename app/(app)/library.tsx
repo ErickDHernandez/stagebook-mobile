@@ -39,81 +39,98 @@ export default function LibraryScreen() {
     const [currentUserId, setCurrentUserId] = useState<string | null>(null);
 
     const fetchScripts = async () => {
-        setLoading(true);
-        try {
-            // Obtener el usuario actual primero para poder ordenar correctamente
-            const { data: { user } } = await supabase.auth.getUser();
-            const uid = user?.id || null;
-            if (uid) setCurrentUserId(uid);
+    setLoading(true);
+    try {
+        const { data: { user } } = await supabase.auth.getUser();
+        const uid = user?.id || null;
+        if (uid) setCurrentUserId(uid);
 
-            if (!uid) {
-                setScripts([]);
-                setFilteredScripts([]);
-                return;
+        if (!uid) {
+            setScripts([]);
+            setFilteredScripts([]);
+            return;
+        }
+
+        // 1. Buscamos primero los IDs de los proyectos donde participa el usuario
+        const { data: userProjects, error: projectError } = await supabase
+            .from('project_characters')
+            .select('project_id')
+            .eq('assigned_profile_id', uid);
+
+        if (projectError) throw projectError;
+
+        const projectIds = userProjects?.map(p => p.project_id) || [];
+
+        if (projectIds.length === 0) {
+            setScripts([]);
+            setFilteredScripts([]);
+            return;
+        }
+
+        // 2. Traemos esos proyectos con el ELENCO COMPLETO
+        const { data, error } = await supabase
+            .from('projects')
+            .select(`
+                id, 
+                title, 
+                script_url, 
+                theme_color, 
+                project_characters (
+                    id,
+                    character_name, 
+                    description,
+                    assigned_profile_id,
+                    image_ref_url,
+                    video_ref_url,
+                    profiles (
+                        username,
+                        avatar_url
+                    )
+                )
+            `)
+            .eq('status', 'Activo')
+            .not('script_url', 'is', null)
+            .in('id', projectIds); // Filtra para que solo sean tus proyectos activos
+
+        if (error) throw error;
+
+        const scriptsFormateados = (data || []).map(project => {
+            let listaPersonajes = (project.project_characters || []).map((char: any) => ({
+                character_name: char.character_name,
+                description: char.description,
+                assigned_profile_id: char.assigned_profile_id,
+                image_ref_url: char.image_ref_url,
+                video_ref_url: char.video_ref_url,
+                username: char.profiles?.username || 'Sin asignar',
+                avatar_url: char.profiles?.avatar_url || null
+            }));
+
+            // Ordenar: Tus papeles primero, luego los demás miembros del reparto
+            if (uid) {
+                listaPersonajes.sort((a, b) => {
+                    const esUsuarioA = String(a.assigned_profile_id) === String(uid);
+                    const esUsuarioB = String(b.assigned_profile_id) === String(uid);
+
+                    if (esUsuarioA && !esUsuarioB) return -1;
+                    if (!esUsuarioA && esUsuarioB) return 1;
+                    return 0;
+                });
             }
 
-            const { data, error } = await supabase
-                .from('projects')
-                .select(`
-                    id, 
-                    title, 
-                    script_url, 
-                    theme_color, 
-                    project_characters!inner (
-                        id,
-                        character_name, 
-                        description,
-                        assigned_profile_id,
-                        image_ref_url,
-                        video_ref_url,
-                        profiles (
-                            username,
-                            avatar_url
-                        )
-                    )
-                `)
-                .eq('status', 'Activo')
-                .not('script_url', 'is', null)
-                .eq('project_characters.assigned_profile_id', uid);
-                
+            return {
+                ...project,
+                personajes: listaPersonajes
+            };
+        });
 
-            if (error) throw error;
-
-            const scriptsFormateados = (data || []).map(project => {
-                // Mapeamos los personajes de la relación
-                let listaPersonajes = (project.project_characters || []).map((char: any) => ({
-                    character_name: char.character_name,
-                    description: char.description,
-                    assigned_profile_id: char.assigned_profile_id,
-                    image_ref_url: char.image_ref_url,
-                    video_ref_url: char.video_ref_url,
-                    username: char.profiles?.username || 'Sin asignar',
-                    avatar_url: char.profiles?.avatar_url || null
-                }));
-
-                // Ordenar para que el personaje del usuario quede HASTA ARRIBA
-                if (uid) {
-                    listaPersonajes.sort((a, b) => {
-                            if (String(a.assigned_profile_id) === String(uid)) return -1;
-                            if (String(b.assigned_profile_id) === String(uid)) return 1;
-                        return 0;
-                    });
-                }
-
-                return {
-                    ...project,
-                    personajes: listaPersonajes
-                };
-            });
-
-            setScripts(scriptsFormateados);
-            setFilteredScripts(scriptsFormateados);
-        } catch (error) {
-            console.error("Error:", error);
-        } finally {
-            setLoading(false);
-        }
-    };
+        setScripts(scriptsFormateados);
+        setFilteredScripts(scriptsFormateados);
+    } catch (error) {
+        console.error("Error en Biblioteca:", error);
+    } finally {
+        setLoading(false);
+    }
+};
 
     useEffect(() => { fetchScripts(); }, []);
 
