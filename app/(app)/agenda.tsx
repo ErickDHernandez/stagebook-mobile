@@ -1,4 +1,4 @@
-import EventDetailModal from '@/src/components/EventDetailModal'; // <- IMPORTAMOS EL NUEVO MODAL
+import EventDetailModal from '@/src/components/EventDetailModal';
 import { GlobalAlertRef } from '@/src/components/GlobalAlert';
 import Typewriter from '@/src/components/Typewriter';
 import { supabase } from '@/src/lib/supabase';
@@ -16,7 +16,7 @@ import {
 import { Calendar, LocaleConfig } from 'react-native-calendars';
 
 LocaleConfig.locales['es'] = {
-  monthNames: ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'],
+  monthNames: ['Enero','Febrero','Marzo','Abril','Mayo los','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'],
   monthNamesShort: ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'],
   dayNames: ['Domingo','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado'],
   dayNamesShort: ['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'],
@@ -33,45 +33,110 @@ export default function AgendaCalendarScreen() {
     const [refreshing, setRefreshing] = useState(false); 
     const isDark = useColorScheme() === 'dark';
     
-    // Estados para controlar el modal externo
     const [selectedDetailEvent, setSelectedDetailEvent] = useState<any>(null);
     const [isDetailModalVisible, setIsDetailModalVisible] = useState(false);
 
     useEffect(() => {
         fetchDataAndMarkCalendar();
-    }, []);
+    }, [isDark]); 
 
     const handleRefresh = async () => {
         setRefreshing(true);
         await fetchDataAndMarkCalendar();
         setRefreshing(false);
     };
-
-    const fetchDataAndMarkCalendar = async () => {
+const fetchDataAndMarkCalendar = async () => {
         if (!refreshing) setLoading(true);
         try {
-            const [projectsRes, eventsRes] = await Promise.all([
-                supabase.from('projects').select('*').eq('status', 'Activo'),
-                supabase.from('project_events').select('*')
-            ]);
+            // 1. Obtener el usuario actual autenticado
+            const { data: { user }, error: userError } = await supabase.auth.getUser();
+            if (userError || !user) {
+                console.error("Usuario no autenticado", userError);
+                setLoading(false);
+                return;
+            }
 
-            const proyectosData = projectsRes.data || [];
-            const eventosData = eventsRes.data || [];
+            // 2. Paso A: Consultar en 'production_team' los IDs de proyectos donde participa
+            const { data: teamData, error: teamError } = await supabase
+                .from('production_team')
+                .select('project_id')
+                .eq('user_id', user.id);
 
-            setProjects(proyectosData);
-            setDbEvents(eventosData);
+            if (teamError) throw teamError;
 
-            generarMarcasCalendario(proyectosData, eventosData);
+            // Extraemos los IDs obtenidos del equipo de producción
+            const idsDesdeTeam = teamData?.map(t => t.project_id) || [];
+
+            // 3. Paso B: Consultar los proyectos Activos donde el usuario sea el dueño directo OR esté en el team
+            // Buscamos primero los proyectos donde es dueño (user_id de la tabla projects)
+            const { data: proyectosPropios, error: propiosError } = await supabase
+                .from('projects')
+                .select('*')
+                .eq('status', 'Activo')
+                .eq('user_id', user.id);
+
+            if (propiosError) throw propiosError;
+
+            // Buscamos los proyectos donde es miembro del equipo (si es que hay IDs)
+            let proyectosComoMiembro: any[] = [];
+            if (idsDesdeTeam.length > 0) {
+                const { data: miembrosData, error: miembrosError } = await supabase
+                    .from('projects')
+                    .select('*')
+                    .eq('status', 'Activo')
+                    .in('id', idsDesdeTeam);
+                
+                if (miembrosError) throw miembrosError;
+                proyectosComoMiembro = miembrosData || [];
+            }
+
+            // Unificamos ambas listas eliminando duplicados por si las dudas
+            const mapaProyectos = new Map();
+            [...proyectosPropios, ...proyectosComoMiembro].forEach(p => mapaProyectos.set(p.id, p));
+            const todosMisProyectos = Array.from(mapaProyectos.values());
+
+            const idsTodosMisProyectos = todosMisProyectos.map(p => p.id);
+
+            // 4. Si el usuario no tiene ningún proyecto activo asignado, limpiamos y salimos
+            if (idsTodosMisProyectos.length === 0) {
+                setProjects([]);
+                setDbEvents([]);
+                generarMarcasCalendario([], []);
+                setLoading(false);
+                return;
+            }
+
+            // 5. Paso C: Traer los eventos ('project_events') que corresponden a su lista de proyectos
+            const { data: eventosData, error: eventsError } = await supabase
+                .from('project_events')
+                .select('*')
+                .in('project_id', idsTodosMisProyectos);
+
+            if (eventsError) throw eventsError;
+
+            const limpiaEventos = eventosData || [];
+
+            // Actualizamos los estados globales de la pantalla
+            setProjects(todosMisProyectos);
+            setDbEvents(limpiaEventos);
+
+            // Pintamos las marcas en el calendario de forma segura
+            generarMarcasCalendario(todosMisProyectos, limpiaEventos);
         } catch (error) {
-            console.error("Error cargando agenda:", error);
+            console.error("Error cargando agenda filtrada por production_team:", error);
+            GlobalAlertRef.show({
+                title: 'Error de carga',
+                message: 'No se pudieron sincronizar tus proyectos o funciones del equipo.',
+                type: 'error'
+            });
         } finally {
             setLoading(false);
         }
     };
-
     const generarMarcasCalendario = (proyectos: any[], eventos: any[]) => {
         let marks: any = {};
         const dicDias: { [key: string]: number } = { 'Dom': 0, 'Lun': 1, 'Mar': 2, 'Mié': 3, 'Jue': 4, 'Vie': 5, 'Sáb': 6 };
+        const dayBgColor = isDark ? '#1e1e1e' : '#f4f4f5';
 
         proyectos.forEach(proyecto => {
             if (!proyecto.start_date || !proyecto.end_date || !proyecto.dias_funcion) return;
@@ -86,7 +151,7 @@ export default function AgendaCalendarScreen() {
 
                 if (esDiaDeFuncion) {
                     if (!marks[dateString]) {
-                        marks[dateString] = { dots: [], selected: true, selectedColor: isDark ? '#262626' : '#f4f4f5' };
+                        marks[dateString] = { dots: [], selected: true, selectedColor: dayBgColor };
                     }
                     if (!marks[dateString].dots.some((dot: any) => dot.key === `fun-${proyecto.id}`)) {
                         marks[dateString].dots.push({
@@ -110,7 +175,7 @@ export default function AgendaCalendarScreen() {
             const colorDot = evt.type === 'ensayo' ? '#f97316' : '#22c55e';
 
             if (!marks[dateString]) {
-                marks[dateString] = { dots: [], selected: true, selectedColor: isDark ? '#262626' : '#f4f4f5' };
+                marks[dateString] = { dots: [], selected: true, selectedColor: dayBgColor };
             }
 
             if (!marks[dateString].dots.some((dot: any) => dot.key === evt.id)) {
@@ -188,7 +253,6 @@ export default function AgendaCalendarScreen() {
         setSelectedDayEvents(listaDelDia);
     };
 
-    // Callback de actualización ejecutado desde el Modal hijo
     const handleUpdateEvent = async (updatedFields: { title: string; location: string; description: string }) => {
         if (!updatedFields.title.trim()) {
             GlobalAlertRef.show({
@@ -228,20 +292,15 @@ export default function AgendaCalendarScreen() {
         setSelectedDayEvents([]);
     };
 
-    // Callback de eliminación ejecutado desde el Modal hijo
     const handleDeleteEvent = () => {
-        setIsDetailModalVisible(false); // Cierra para evitar problemas de capas
+        setIsDetailModalVisible(false);
 
         GlobalAlertRef.show({
             title: 'Cancelar Actividad',
             message: `¿Estás completamente seguro de eliminar permanentemente "${selectedDetailEvent.title}"?`,
             type: 'warning',
             buttons: [
-                {
-                    text: 'Volver',
-                    style: 'cancel',
-                    onPress: () => setIsDetailModalVisible(true) // Reabre si cancela
-                },
+                { text: 'Volver', style: 'cancel', onPress: () => setIsDetailModalVisible(true) },
                 {
                     text: 'Eliminar',
                     style: 'destructive',
@@ -278,17 +337,17 @@ export default function AgendaCalendarScreen() {
         });
     };
 
-    const typewriter = isDark ? '#ded1b8' : '#776837';
-    const dynamicBg = isDark ? '#121212' : '#dedede';
-    const titles = isDark ? '#cc00ff' : '#9c0000';
-    const calendarBg = isDark ? '#121212' : '#a2a2a2';
+    const typewriter = isDark ? '#E9D5FF' : '#6B21A8'; 
+    const dynamicBg = isDark ? '#09090b' : '#fafafa';  
+    const titles = isDark ? '#A78BFA' : '#7C3AED';     
+    const calendarBg = isDark ? '#18181b' : '#ffffff'; 
 
     const modalColors = {
-        cardBg: isDark ? '#1e1e1e' : '#ffffff',
-        text: isDark ? '#ffffff' : '#18181b',
+        cardBg: isDark ? '#18181b' : '#ffffff',
+        text: isDark ? '#f4f4f5' : '#18181b',
         subText: isDark ? '#a1a1aa' : '#71717a',
-        inputBg: isDark ? '#121212' : '#f4f4f5',
-        border: isDark ? '#333' : '#e4e4e7'
+        inputBg: isDark ? '#09090b' : '#f4f4f5',
+        border: isDark ? '#27272a' : '#e4e4e7'
     };
 
     return (
@@ -300,8 +359,8 @@ export default function AgendaCalendarScreen() {
                     <RefreshControl
                         refreshing={refreshing}
                         onRefresh={handleRefresh}
-                        tintColor="#dc2626"
-                        colors={["#dc2626"]}
+                        tintColor={titles}
+                        colors={[titles]}
                     />
                 }
             >
@@ -312,17 +371,20 @@ export default function AgendaCalendarScreen() {
                 <Calendar
                     theme={{
                         calendarBackground: calendarBg,
-                        textSectionTitleColor: titles,
-                        todayTextColor: '#dc2626',
-                        dayTextColor: isDark ? '#fff' : '#2d4150',
-                        monthTextColor: isDark ? '#fff' : '#2d4150',
-                        arrowColor: '#dc2626'
+                        textSectionTitleColor: isDark ? '#a1a1aa' : '#71717a',
+                        monthTextColor: isDark ? '#f4f4f5' : '#18181b',
+                        dayTextColor: isDark ? '#e4e4e7' : '#27272a',
+                        arrowColor: titles,
+                        todayTextColor: titles,
+                        textDayFontWeight: 'bold',
+                        selectedDayTextColor: isDark ? '#ffffff' : '#18181b',
+                        textDisabledColor: isDark ? '#3f3f46' : '#d4d4d8'
                     }}
                     markingType={'multi-dot'} 
                     markedDates={markedDates}
                     onDayPress={handleDayPress}
-                    style={styles.calendar}
-                    enableSwipeMonths={false} 
+                    style={[styles.calendar, { backgroundColor: calendarBg }]}
+                    enableSwipeMonths={true} 
                 />
 
                 <View style={styles.detailsContainer}>
@@ -331,7 +393,7 @@ export default function AgendaCalendarScreen() {
                     </Text>
                     
                     {loading ? (
-                        <ActivityIndicator color="#dc2626" size="large" style={{ marginTop: 20 }} />
+                        <ActivityIndicator color={titles} size="large" style={{ marginTop: 20 }} />
                     ) : selectedDayEvents.length > 0 ? (
                         selectedDayEvents.map(evt => (
                             <TouchableOpacity 
@@ -342,25 +404,26 @@ export default function AgendaCalendarScreen() {
                                     setIsDetailModalVisible(true);
                                 }}
                             >
-                                <View style={[styles.eventCard, { borderLeftColor: evt.color, backgroundColor: isDark ? '#1e1e1e' : '#fff' }]}>
+                                <View style={[styles.eventCard, { borderLeftColor: evt.color, backgroundColor: isDark ? '#18181b' : '#fff' }]}>
                                     <View style={styles.cardHeaderRow}>
                                         <Text style={[styles.eventTitle, { color: isDark ? '#fff' : '#000' }]}>{evt.title}</Text>
                                         <View style={[styles.typeBadge, { backgroundColor: evt.badgeColor + '20' }]}>
                                             <Text style={[styles.typeBadgeText, { color: evt.badgeColor }]}>{evt.type}</Text>
                                         </View>
                                     </View>
-                                    <Text style={styles.eventSubtitle}>🕒 {evt.timeDisplay}</Text>
-                                    <Text style={styles.eventLocation}>📍 {evt.location}</Text>
+                                    <Text style={[styles.eventSubtitle, { color: isDark ? '#a1a1aa' : '#666' }]}>🕒 {evt.timeDisplay}</Text>
+                                    <Text style={[styles.eventLocation, { color: isDark ? '#71717a' : '#888' }]}>📍 {evt.location}</Text>
                                 </View>
                             </TouchableOpacity>
                         ))
                     ) : (
-                        <Text style={styles.emptyText}>Selecciona una fecha del calendario para ver sus actividades.</Text>
+                        <Text style={[styles.emptyText, { color: isDark ? '#71717a' : '#888' }]}>
+                            Selecciona una fecha del calendario para ver sus actividades.
+                        </Text>
                     )}
                 </View>
             </ScrollView>
 
-            {/* AQUÍ INYECTAMOS TU NUEVO COMPONENTE EXTRAÍDO */}
             <EventDetailModal 
                 isVisible={isDetailModalVisible}
                 event={selectedDetailEvent}
@@ -377,15 +440,15 @@ const styles = StyleSheet.create({
     container: { flex: 1 },
     scrollContent: { paddingTop: 60, paddingBottom: 40 },
     headerWrapper: { alignItems: 'center', marginBottom: 15 },
-    headerTitle: { fontSize: 28, fontWeight: 'bold' },
-    calendar: { borderRadius: 15, marginHorizontal: 20, elevation: 5, shadowOpacity: 0.1 },
+    headerTitle: { fontSize: 28, fontWeight: 'bold', letterSpacing: 2 },
+    calendar: { borderRadius: 15, marginHorizontal: 20, elevation: 4, shadowOpacity: 0.05, paddingBottom: 10 },
     detailsContainer: { padding: 25 },
-    sectionLabel: { fontWeight: 'bold', marginBottom: 15, fontSize: 13, textTransform: 'uppercase' },
-    eventCard: { padding: 15, borderLeftWidth: 5, borderRadius: 8, marginBottom: 10, elevation: 2 },
+    sectionLabel: { fontWeight: 'bold', marginBottom: 15, fontSize: 13, textTransform: 'uppercase', letterSpacing: 1 },
+    eventCard: { padding: 15, borderLeftWidth: 5, borderRadius: 8, marginBottom: 10, elevation: 1, shadowOpacity: 0.02 },
     eventTitle: { fontSize: 16, fontWeight: 'bold', flex: 1 },
-    eventSubtitle: { color: '#888', fontSize: 13, marginTop: 6, fontWeight: '500' },
-    eventLocation: { color: '#aaa', fontSize: 12, marginTop: 2 },
-    emptyText: { color: '#888', fontStyle: 'italic', marginTop: 10, textAlign: 'center' },
+    eventSubtitle: { fontSize: 13, marginTop: 6, fontWeight: '500' },
+    eventLocation: { fontSize: 12, marginTop: 2 },
+    emptyText: { fontStyle: 'italic', marginTop: 10, textAlign: 'center' },
     cardHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
     typeBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6 },
     typeBadgeText: { fontSize: 11, fontWeight: 'bold', textTransform: 'uppercase' }
