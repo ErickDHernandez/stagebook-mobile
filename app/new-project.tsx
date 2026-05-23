@@ -237,7 +237,8 @@ const onDateChange = (event: any, selectedDate?: Date) => {
                             image_ref_url: '',
                             video_ref_url: '',
                             actor_dessigned: '',
-                            assigned_profile_id: ''
+                            assigned_profile_id: '',
+                            actor_avatar_url: ''
                         });
                         setSeccionAbierta(0);
                     }
@@ -340,55 +341,55 @@ const onDateChange = (event: any, selectedDate?: Date) => {
                     <RenderHeader titulo="3. PERSONAJES Y ELENCO" index={2} icono="people-outline" />
                     {seccionAbierta === 2 && (
                         <View style={styles.accordionContent}>
-                            {formData.personajes.map((char, index) => {
-                                // Evaluamos si el string es una URL remota o un archivo local en caché
-                                const esImagenRemota = char.image_ref_url && (
-                                    char.image_ref_url.startsWith('http') || 
-                                    char.image_ref_url.startsWith('file')
-                                );
+                                {formData.personajes.map((char, index) => {
+                                    // MODIFICADO: Ahora validamos si el ACTOR tiene una foto de perfil real cargada
+                                    const tieneAvatarActor = char.actor_avatar_url && 
+                                        typeof char.actor_avatar_url === 'string' && 
+                                        char.actor_avatar_url.trim() !== '';
 
-                                // Si es remota usamos la propiedad URI, si no, cargamos estáticamente el logo adaptativo
-                                const imageSource = esImagenRemota 
-                                    ? { uri: char.image_ref_url }
-                                    : require('@/assets/images/Logo-Adaptativo.jpg');
+                                    // Si el actor tiene foto, usamos su avatar_url. Si no, usamos el logo por defecto.
+                                    const imageSource = tieneAvatarActor 
+                                        ? { uri: char.actor_avatar_url }
+                                        : require('@/assets/images/Logo-Adaptativo.jpg');
 
-                                return (
-                                    <TouchableOpacity 
-                                        key={index} 
-                                        style={[
-                                            styles.charCard, 
-                                            { 
-                                                backgroundColor: cardBg, 
-                                                borderColor: borderCol, 
-                                                flexDirection: 'row', 
-                                                alignItems: 'center', 
-                                                gap: 12 
-                                            }
-                                        ]}
-                                        onPress={() => {
-                                            setNuevoChar({
-                                                character_name: char.character_name,
-                                                description: char.description ?? '',
-                                                image_ref_url: char.image_ref_url ?? '',
-                                                video_ref_url: char.video_ref_url ?? '',
-                                                actor_dessigned: char.actor_dessigned ?? '',
-                                                assigned_profile_id: char.assigned_profile_id ?? null
-                                            });
-                                            setEditingCharIndex(index);
-                                            setShowModalPersonaje(true);
-                                        }}
-                                    >
-                                        {/* Renderizado de la Foto de Perfil o Logo de Respaldo */}
-                                        <Image 
-                                            source={imageSource} 
-                                            style={{ 
-                                                width: 30, 
-                                                height: 30, 
-                                                borderRadius: 20, 
-                                                backgroundColor: isDark ? '#27272a' : '#e4e4e7' 
-                                            }} 
-                                            resizeMode="cover"
-                                        />
+                                    return (
+                                        <TouchableOpacity 
+                                            key={index} 
+                                            style={[
+                                                styles.charCard, 
+                                                { 
+                                                    backgroundColor: cardBg, 
+                                                    borderColor: borderCol, 
+                                                    flexDirection: 'row', 
+                                                    alignItems: 'center', 
+                                                    gap: 12 
+                                                }
+                                            ]}
+                                            onPress={() => {
+                                                setNuevoChar({
+                                                    character_name: char.character_name,
+                                                    description: char.description ?? '',
+                                                    image_ref_url: char.image_ref_url ?? '',
+                                                    video_ref_url: char.video_ref_url ?? '',
+                                                    actor_dessigned: char.actor_dessigned ?? '',
+                                                    assigned_profile_id: char.assigned_profile_id ?? null,
+                                                    actor_avatar_url: char.actor_avatar_url || ''
+                                                });
+                                                setEditingCharIndex(index);
+                                                setShowModalPersonaje(true);
+                                            }}
+                                        >
+                                            {/* Renderizado de la Foto de Perfil del Actor */}
+                                            <Image 
+                                                source={imageSource} 
+                                                style={{ 
+                                                    width: 36, // Un poco más grande para que luzca bien
+                                                    height: 36, 
+                                                    borderRadius: 18, 
+                                                    backgroundColor: isDark ? '#27272a' : '#e4e4e7' 
+                                                }} 
+                                                resizeMode="cover"
+                                            />
 
                                         <View style={{ flex: 1 }}>
                                             <Text style={{ color: dynamicText, fontWeight: 'bold' }}>
@@ -421,7 +422,8 @@ const onDateChange = (event: any, selectedDate?: Date) => {
                                         image_ref_url: '',
                                         video_ref_url: '',
                                         actor_dessigned: '',
-                                        assigned_profile_id: ''
+                                        assigned_profile_id: '',
+                                        actor_avatar_url: ''
                                     });
                                     setEditingCharIndex(null);
                                     setShowModalPersonaje(true);

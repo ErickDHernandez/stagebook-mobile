@@ -51,9 +51,9 @@ export const CharacterModal = ({
                         {nuevoChar.assigned_profile_id && (
                             <View style={styles.perfilAsignadoHeader}>
                                 {(() => {
-                                    // Evaluamos si existe un string válido en el estado del personaje actual
                                     const urlAvatar = nuevoChar.actor_avatar_url;
-                                    const tieneFoto = urlAvatar && typeof urlAvatar === 'string' && urlAvatar.trim() !== '';
+                                    // Quitamos restricciones excesivas, si es un string con contenido, intentamos cargarlo
+                                    const tieneFoto = urlAvatar && typeof urlAvatar === 'string' && urlAvatar.trim().length > 0;
 
                                     return (
                                         <Image 

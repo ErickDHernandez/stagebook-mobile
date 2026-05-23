@@ -11,7 +11,7 @@ interface UserProfile {
 }
 
 interface Personaje {
-    id?: string; // <--- AGREGADO: Crucial para evitar duplicados en el frontend y backend
+    id?: string;
     character_name: string;
     description?: string;
     image_ref_url?: string;
@@ -19,6 +19,7 @@ interface Personaje {
     assigned_profile_id?: string | null;
     actor_dessigned?: string; 
     invitation_status?: string | null;
+    actor_avatar_url: string;
 }
 
 interface MiembroEquipo {
@@ -416,6 +417,7 @@ export const useProjectForm = (initialProjectId?: string) => {
         video_ref_url: '',
         actor_dessigned: '',
         assigned_profile_id: null as string | null,
+        actor_avatar_url: ''
     });
 
     const [nuevoMiembro, setNuevoMiembro] = useState({
@@ -440,6 +442,7 @@ export const useProjectForm = (initialProjectId?: string) => {
             video_ref_url: '',
             actor_dessigned: '',
             assigned_profile_id: null,
+            actor_avatar_url: '',
         });
         return true;
     };
